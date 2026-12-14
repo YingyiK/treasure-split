@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treasure Split 3D</title>
+<style>
+  html, body { margin: 0; background: #061026; color: #e9eefc;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #wrap { max-width: 960px; margin: 0 auto; padding: 10px; }
+  #stage { position: relative; width: 100%; aspect-ratio: 900 / 560; user-select: none; -webkit-user-select: none; }
+  #stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { pointer-events: none; }
+  #scene { position: absolute; left: 1.1111%; top: 10%; width: 64.6667%; height: 88.5714%;
+    border-radius: 10px; touch-action: none; cursor: grab; display: block; }
+  .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Courier New", monospace; }
+  @keyframes drift { to { transform: translateX(-80px); } }
+  .waves { animation: drift 7s linear infinite; }
+  .anim #overlay { transition: opacity .6s; }
+  #controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin-top: 8px; }
+  #controls button { font: 600 14px system-ui, sans-serif; color: #2b1a0b;
+    background: linear-gradient(#ecd09a, #c99a55); border: 2px solid #6b4520; border-radius: 8px;
+    padding: 7px 12px; cursor: pointer; }
+  #controls button:disabled { opacity: .4; cursor: not-allowed; }
+  #controls button:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  .grp { display: flex; gap: 6px; align-items: center; }
+  .grp[hidden] { display: none; }
+  #phaseLbl { font-weight: 700; color: #f6d77a; }
+  #p2 { flex-direction: column; align-items: stretch; }
+  #p2 .q { color: #b9c8ec; font-size: 14px; text-align: center; }
+  #controls #p2 button { min-width: 90px; font: 800 18px Georgia, serif; padding: 5px 16px; }
+  .hint { color: #b9c8ec; font-size: 14px; }
+  #viewHint { text-align: center; color: #8296c4; font-size: 12px; margin-top: 6px; }
+  .sr { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  @media (prefers-reduced-motion: reduce) { .waves { animation: none; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+<div id="stage">
+  <svg id="bg" viewBox="0 0 900 560" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#040b1f"/><stop offset="1" stop-color="#12285a"/>
+      </linearGradient>
+      <radialGradient id="moonHalo">
+        <stop offset="0" stop-color="#fff7d6" stop-opacity=".45"/><stop offset="1" stop-color="#fff7d6" stop-opacity="0"/>
+      </radialGradient>
+      <clipPath id="seaClip"><rect x="0" y="36" width="900" height="24"/></clipPath>
+    </defs>
+    <rect width="900" height="560" fill="url(#sky)"/>
+    <g id="stars" fill="#fff"></g>
+    <circle cx="852" cy="26" r="34" fill="url(#moonHalo)"/>
+    <circle cx="852" cy="26" r="15" fill="#f6f1d3"/>
+    <circle cx="847" cy="22" r="3" fill="#e2dbb4"/><circle cx="857" cy="31" r="2" fill="#e2dbb4"/>
+    <rect x="0" y="42" width="900" height="518" fill="#0a1f47"/>
+    <g clip-path="url(#seaClip)">
+      <path class="waves" fill="none" stroke="#3f6fb8" stroke-width="2" stroke-opacity=".7"
+        d="M0,46 q20,-6 40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0"/>
+    </g>
+    <text x="450" y="31" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="27"
+      font-weight="700" fill="#f6d77a" letter-spacing="1">Treasure Split 3D</text>
+    <rect x="8" y="54" width="586" height="500" rx="12" fill="#1e1108"/>
+    <path d="M604,58 Q745,52 888,58 L886,550 Q745,556 602,550 Z" fill="#ecdcb2" stroke="#8a6a3a" stroke-width="2"/>
+    <path d="M604,58 Q745,52 888,58 L886,550 Q745,556 602,550 Z" fill="none" stroke="#c9ad78" stroke-width="7" stroke-opacity=".5"/>
+  </svg>
+  <canvas id="scene" aria-label="3D ship deck: loot pile, tally barrels and treasure hold"></canvas>
+  <svg id="hud" viewBox="0 0 900 560" aria-hidden="true">
+    <defs><clipPath id="deckClip"><rect x="10" y="56" width="582" height="496" rx="10"/></clipPath></defs>
+  </svg>
+</div>
+<div id="controls">
+  <span id="phaseLbl"></span>
+  <span class="grp" id="p1"></span>
+  <span class="grp" id="p2"></span>
+  <span class="grp hint" id="p3"></span>
+  <button id="snd" type="button">Sound on (M)</button>
+  <button id="newv" type="button">New voyage (N)</button>
+</div>
+<div id="viewHint">Drag the deck to look around · double-click to reset the view</div>
+<div id="live" class="sr" aria-live="polite"></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const NS = 'http://www.w3.org/2000/svg';
+const stage = document.getElementById('stage');
+const bg = document.getElementById('bg');
+const hud = document.getElementById('hud');
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const a in attrs) e.setAttribute(a, attrs[a]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function T(parent, x, y, s, attrs) {
+  const t = el('text', Object.assign({ x, y }, attrs || {}), parent);
+  t.textContent = s;
+  return t;
+}
+
+// ================= game state (plain variables) =================
+const n = 10, k = 4;
+let arr = [], count = [], out = [], phase = 1, i = 0, v = 0;
+let steps = 0, mistakes = 0, combo = 0, best = 0, lastRight = 0;
+let hl = 0, tags = [], placed = [], tallied = [], chalk = [], choices = [];
+let msg = { kind: 'info', text: '' };
+let endStage = 0, soundOn = true, quiet = true, animOn = false;
+let timers = [], confGen = 0;
+
+const COL = [
+  { f: [220, 195, 140], t: '#3d2d10', h: '#dcc38c' },   // 0 sand
+  { f: [197, 206, 216], t: '#1f2c38', h: '#c5ced8' },   // 1 silver
+  { f: [242, 194, 48],  t: '#463200', h: '#f2c230' },   // 2 gold
+  { f: [200, 40, 63],   t: '#ffffff', h: '#c8283f' },   // 3 ruby
+  { f: [31, 164, 95],   t: '#ffffff', h: '#1fa45f' }    // 4 emerald
+];
+const INK = '#3b2a14', ORANGE = '#de5f0b', GOLD = '#ffd54a';
+
+// ================= tiny 3D toolkit =================
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+function newell(ps) {
+  let x = 0, y = 0, z = 0;
+  for (let q = 0; q < ps.length; q++) {
+    const a = ps[q], b = ps[(q + 1) % ps.length];
+    x += (a[1] - b[1]) * (a[2] + b[2]);
+    y += (a[2] - b[2]) * (a[0] + b[0]);
+    z += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  return norm([x, y, z]);
+}
+const avg = ps => { const c = [0, 0, 0]; ps.forEach(p => { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; }); return c.map(x => x / ps.length); };
+
+function mesh() { return { v: [], f: [] }; }
+// add a face; ref(center) gives a point "inside" so the normal can be turned outward
+function face(m, idx, c, ref, opt) {
+  opt = opt || {};
+  const ps = idx.map(q => m.v[q]);
+  let nrm = newell(ps);
+  const cen = avg(ps);
+  if (ref) {
+    const r = ref(cen);
+    if (dot(nrm, [cen[0] - r[0], cen[1] - r[1], cen[2] - r[2]]) < 0) { idx = idx.slice().reverse(); nrm = nrm.map(x => -x); }
+  }
+  if (opt.flip) { idx = idx.slice().reverse(); nrm = nrm.map(x => -x); }
+  m.f.push({ i: idx, n: nrm, c, ds: !!opt.ds });
+}
+function lathe(m, prof, seg, colFn, opts) {
+  opts = opts || {};
+  const base = m.v.length;
+  prof.forEach(([r, y]) => { for (let s = 0; s < seg; s++) { const a = s / seg * Math.PI * 2; m.v.push([r * Math.cos(a), y, r * Math.sin(a)]); } });
+  for (let p = 0; p < prof.length - 1; p++) {
+    for (let s = 0; s < seg; s++) {
+      const s1 = (s + 1) % seg;
+      const idx = [base + p * seg + s, base + (p + 1) * seg + s, base + (p + 1) * seg + s1, base + p * seg + s1];
+      const yy = (prof[p][1] + prof[p + 1][1]) / 2;
+      face(m, idx, colFn(p, s), () => [0, yy, 0], { ds: opts.ds && opts.ds(p) });
+    }
+  }
+  if (opts.bottom) {
+    const idx = []; for (let s = 0; s < seg; s++) idx.push(base + s);
+    face(m, idx, opts.bottom, c => [c[0], c[1] + 1, c[2]]);
+  }
+  if (opts.top) {
+    const L = prof.length - 1, idx = []; for (let s = 0; s < seg; s++) idx.push(base + L * seg + s);
+    face(m, idx, opts.top, c => [c[0], c[1] - 1, c[2]]);
+  }
+  return m;
+}
+function box(m, cx, cy, cz, hx, hy, hz, c, opt) {
+  opt = opt || {};
+  const b = m.v.length;
+  for (let q = 0; q < 8; q++) m.v.push([cx + (q & 1 ? hx : -hx), cy + (q & 2 ? hy : -hy), cz + (q & 4 ? hz : -hz)]);
+  const F = { nx: [0, 2, 6, 4], px: [1, 3, 7, 5], ny: [0, 1, 5, 4], py: [2, 3, 7, 6], nz: [0, 1, 3, 2], pz: [4, 5, 7, 6] };
+  for (const key in F) {
+    if (opt.skip && opt.skip.includes(key)) continue;
+    const col = typeof c === 'function' ? c(key) : c;
+    face(m, F[key].map(q => b + q), col, () => [cx, cy, cz], { flip: opt.inside, ds: opt.ds });
+  }
+  return m;
+}
+
+// ================= meshes =================
+// bag: body, rope tie, flared neck; colour keys resolved per bag
+const BAG = lathe(mesh(),
+  [[0, 0], [0.3, 0.02], [0.43, 0.17], [0.46, 0.37], [0.39, 0.57], [0.22, 0.7], [0.15, 0.74], [0.15, 0.8], [0.28, 0.98], [0.05, 0.9]],
+  12, p => p === 5 || p === 6 ? 'tie' : p >= 7 ? (p === 8 ? 'mouth' : 'neck') : 'body',
+  { bottom: 'body', ds: p => p === 8 });
+const BARREL = lathe(mesh(),
+  [[0.44, 0], [0.48, 0.08], [0.5, 0.15], [0.54, 0.5], [0.5, 0.85], [0.48, 0.92], [0.44, 1.0]],
+  14, (p, s) => p === 1 || p === 4 ? 'hoop' : s % 2 ? 'woodA' : 'woodB',
+  { top: 'lid', bottom: 'lid' });
+const COIN = lathe(mesh(), [[0.17, 0], [0.17, 0.07]], 9, () => 'coinEdge', { top: 'coin' });
+const CRATE = (() => {
+  const m = mesh(), h = 0.5, w = 0.25, t = 0.06;
+  // outer walls (no top)
+  box(m, 0, w, 0, h, w, h, key => key === 'ny' ? 'crateDark' : 'crate', { skip: ['py'] });
+  // inner walls and floor, facing inward
+  box(m, 0, w + 0.03, 0, h - t, w, h - t, key => key === 'ny' ? 'crateFloor' : 'crateIn', { skip: ['py'], inside: true });
+  // rim
+  const rim = [[0, h - t / 2, h - t / 2, t / 2], [0, -(h - t / 2), h - t / 2, t / 2]];
+  rim.forEach(([x, z, lx, lz]) => box(m, x, 2 * w + 0.015, z, lx, 0.015, lz, 'crateRim', { skip: ['ny'] }));
+  rim.forEach(([x, z, lx, lz]) => box(m, z, 2 * w + 0.015, x, lz, 0.015, lx, 'crateRim', { skip: ['ny'] }));
+  box(m, 0, w, h + 0.005, 0.05, w, 0.005, 'crateDark', { skip: ['nz', 'py', 'ny'] });
+  return m;
+})();
+const CROWN = (() => {
+  const m = mesh(), seg = 10, r = 0.26;
+  lathe(m, [[r, 0], [r, 0.12]], seg, () => 'crown', { ds: () => true });
+  for (let s = 0; s < 5; s++) {
+    const a = s / 5 * Math.PI * 2, b0 = m.v.length;
+    m.v.push([r * Math.cos(a - 0.35), 0.12, r * Math.sin(a - 0.35)], [r * Math.cos(a + 0.35), 0.12, r * Math.sin(a + 0.35)], [r * Math.cos(a), 0.34, r * Math.sin(a)]);
+    face(m, [b0, b0 + 1, b0 + 2], 'crown', null, { ds: true });
+  }
+  return m;
+})();
+const RAILS = (() => {
+  const m = mesh();
+  box(m, 0, 0.32, -6.45, 7.25, 0.08, 0.12, 'rail');
+  box(m, -7.15, 0.32, -0.15, 0.12, 0.08, 6.3, 'rail');
+  box(m, 7.15, 0.32, -0.15, 0.12, 0.08, 6.3, 'rail');
+  for (let q = -7; q <= 7; q += 1.75) box(m, q, 0.15, -6.45, 0.06, 0.15, 0.06, 'post');
+  for (let q = -6.45; q <= 6.2; q += 1.6) { box(m, -7.15, 0.15, q, 0.06, 0.15, 0.06, 'post'); box(m, 7.15, 0.15, q, 0.06, 0.15, 0.06, 'post'); }
+  box(m, -6.85, 1.0, -6.1, 0.07, 1.0, 0.07, 'post');
+  box(m, 6.85, 1.0, -6.1, 0.07, 1.0, 0.07, 'post');
+  box(m, -6.85, 2.08, -6.1, 0.16, 0.18, 0.16, 'lantern');
+  box(m, 6.85, 2.08, -6.1, 0.16, 0.18, 0.16, 'lantern');
+  lathe(m, [[0.24, 0], [0.18, 11]], 8, () => 'mast'); // moved to the back of the deck below
+  return m;
+})();
+// shift mast vertices (last lathe) to the back of the deck
+(() => { const seg = 8, L = RAILS.v.length; for (let q = L - seg * 2; q < L; q++) { RAILS.v[q][2] -= 5.7; } })();
+const DECK = (() => {
+  const m = mesh(), x0 = -7.3, x1 = 7.3, z0 = -6.6, z1 = 6.3, th = 0.5;
+  let row = 0;
+  for (let z = z0; z < z1 - 1e-6; z += 0.55, row++) {
+    const za = z, zb = Math.min(z + 0.55, z1);
+    const split = row % 2 ? -2.2 : 2.6;
+    [[x0, split], [split, x1]].forEach(([a, b], h) => {
+      const q = m.v.length;
+      m.v.push([a, 0, za], [b, 0, za], [b, 0, zb], [a, 0, zb]);
+      face(m, [q, q + 1, q + 2, q + 3], (row + h) % 3 === 0 ? 'plankA' : (row + h) % 3 === 1 ? 'plankB' : 'plankC', c => [c[0], -1, c[2]]);
+    });
+  }
+  box(m, 0, -th / 2 - 0.01, (z0 + z1) / 2, (x1 - x0) / 2, th / 2, (z1 - z0) / 2, 'hull', { skip: ['py'] });
+  return m;
+})();
+
+const BASE = {
+  tie: [92, 58, 26], mouth: [60, 40, 20], hoop: [44, 44, 52], woodA: [128, 78, 38], woodB: [112, 68, 32], lid: [96, 58, 26],
+  coin: [255, 214, 70], coinEdge: [190, 140, 20], crate: [146, 96, 48], crateDark: [92, 58, 28], crateIn: [100, 64, 30],
+  crateFloor: [70, 44, 20], crateRim: [170, 116, 60], crown: [255, 210, 70], rail: [92, 56, 28], post: [74, 44, 22],
+  lantern: [255, 200, 90], mast: [84, 52, 26], plankA: [88, 57, 33], plankB: [80, 51, 29], plankC: [95, 62, 36], hull: [46, 28, 14],
+  sea: [16, 46, 92]
+};
+const SELF_LIT = { lantern: 1, coin: .25, crown: .2 };
+
+// ================= camera and projection =================
+const ZP = -3.7, ZB = 0.1, ZH = 3.75;
+const bagX = j => (j - 4.5) * 1.2;
+const barrelX = b => (b - 2) * 2.35;
+const CRATE_FLOOR = 0.06;
+const CAM0 = { yaw: 0, pitch: 0.95, dist: 16.6, tx: 0, ty: 0, tz: 0.9 };
+const cam = Object.assign({}, CAM0);
+const FOV = 40 * Math.PI / 180, NEAR = 0.4;
+let W = 300, H = 200, dpr = 1, focal = 300, CP = [0, 0, 0], CR = [1, 0, 0], CU = [0, 1, 0], CF = [0, 0, -1];
+const LIGHT = norm([-0.45, 0.85, 0.55]);
+
+function setupCam() {
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  CP = [cam.tx + cam.dist * cp * sy, cam.ty + cam.dist * sp, cam.tz + cam.dist * cp * cy];
+  CF = norm([cam.tx - CP[0], cam.ty - CP[1], cam.tz - CP[2]]);
+  CR = norm(cross(CF, [0, 1, 0]));
+  CU = cross(CR, CF);
+  focal = (H / 2) / Math.tan(FOV / 2);
+}
+function toCam(p) { const d = [p[0] - CP[0], p[1] - CP[1], p[2] - CP[2]]; return [dot(d, CR), dot(d, CU), dot(d, CF)]; }
+function proj(c) { return [W / 2 + c[0] * focal / c[2], H / 2 - c[1] * focal / c[2]]; }
+function clipNear(cs) {
+  const o = [];
+  for (let q = 0; q < cs.length; q++) {
+    const a = cs[q], b = cs[(q + 1) % cs.length], ain = a[2] >= NEAR, bin = b[2] >= NEAR;
+    if (ain) o.push(a);
+    if (ain !== bin) { const t = (NEAR - a[2]) / (b[2] - a[2]); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, NEAR]); }
+  }
+  return o;
+}
+function shade(rgb, nrm, key) {
+  const lit = SELF_LIT[key] || 0;
+  const kk = Math.min(1.25, 0.36 + 0.72 * Math.max(0, dot(nrm, LIGHT)) + lit);
+  return `rgb(${Math.min(255, rgb[0] * kk * 0.94) | 0},${Math.min(255, rgb[1] * kk * 0.97) | 0},${Math.min(255, rgb[2] * kk * 1.06 + 6) | 0})`;
+}
+// transform a mesh into projected, shaded polygons
+function pushMesh(list, m, o, sc, op) {
+  op = op || {};
+  const cv = m.v.map(p => toCam([o[0] + p[0] * sc, o[1] + p[1] * sc, o[2] + p[2] * sc]));
+  for (const f of m.f) {
+    const pts = f.i.map(q => cv[q]);
+    const cen = avg(pts);
+    let nw = f.n;
+    const nc = [dot(nw, CR), dot(nw, CU), dot(nw, CF)];
+    if (dot(nc, cen) >= 0) { if (!f.ds) continue; nw = nw.map(x => -x); }
+    const poly = pts.some(p => p[2] < NEAR) ? clipNear(pts) : pts;
+    if (poly.length < 3) continue;
+    const rgb = (op.col && op.col(f.c)) || BASE[f.c];
+    list.push({ d: Math.hypot(cen[0], cen[1], cen[2]) + (op.bias || 0), p: poly.map(proj), fill: shade(rgb, nw, f.c), a: op.alpha == null ? 1 : op.alpha, owner: op.owner || null });
+  }
+}
+function pushSprite(list, wp, bias, alpha, fn, owner) {
+  const c = toCam(wp);
+  if (c[2] < NEAR) return;
+  const [x, y] = proj(c);
+  const s = focal / c[2];
+  list.push({ d: Math.hypot(c[0], c[1], c[2]) + bias, a: alpha, draw: () => fn(x, y, s), owner: owner || null });
+}
+function drawList(list) {
+  list.sort((a, b) => b.d - a.d);
+  for (const it of list) {
+    ctx.globalAlpha = it.a;
+    if (it.draw) { it.box = it.draw(); continue; }
+    const p = it.p;
+    ctx.beginPath();
+    ctx.moveTo(p[0][0], p[0][1]);
+    for (let q = 1; q < p.length; q++) ctx.lineTo(p[q][0], p[q][1]);
+    ctx.closePath();
+    ctx.fillStyle = it.fill;
+    ctx.fill();
+    if (it.a >= 1) { ctx.strokeStyle = it.fill; ctx.lineWidth = 0.7; ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1;
+}
+function groundPoly(x, z, r, segs) {
+  const pts = [];
+  for (let q = 0; q < segs; q++) {
+    const a = q / segs * Math.PI * 2;
+    const c = toCam([x + r * Math.cos(a), 0.012, z + r * Math.sin(a)]);
+    if (c[2] < NEAR) return null;
+    pts.push(proj(c));
+  }
+  return pts;
+}
+function pathPts(pts) { ctx.beginPath(); pts.forEach((p, q) => q ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); }
+
+// ================= tweens (slides, lifts, fades) =================
+const ease = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+function tw(init) { return { from: init.slice(), to: init.slice(), t0: -1e9, dur: 550, hop: 0 }; }
+function twGet(t, now) {
+  const kk = Math.min(1, Math.max(0, (now - t.t0) / t.dur)), e = ease(kk);
+  const r = t.from.map((f, q) => f + (t.to[q] - f) * e);
+  if (t.hop) r[1] += t.hop * 4 * e * (1 - e);
+  return r;
+}
+function twSet(t, to, hop, dur) {
+  if (t.to.every((x, q) => Math.abs(x - to[q]) < 1e-6)) return;
+  const now = performance.now();
+  t.from = animOn ? twGet(t, now) : to.slice();
+  t.to = to.slice(); t.t0 = now; t.dur = dur || 550; t.hop = animOn ? (hop || 0) : 0;
+}
+const shakeOff = (t0, now) => {
+  const e = now - t0;
+  return e < 0 || e > 420 || reduced.matches ? 0 : Math.sin(e / 420 * Math.PI * 6) * 0.14 * (1 - e / 420);
+};
+
+// ================= scene objects =================
+const bags = [];
+for (let j = 0; j < n; j++) bags.push({ pos: tw([bagX(j), 0, ZP]), lift: tw([0]), fade: tw([1]), shake: -1e9, cur: false, cap: false });
+const barrels = [];
+for (let b = 0; b <= k; b++) barrels.push({ lift: tw([0]), fade: tw([1]), shake: -1e9, act: false });
+const crates = [];
+for (let c = 0; c < n; c++) crates.push({ fade: tw([1]), shake: -1e9 });
+const pointerTw = tw([bagX(0), 0, ZP + 0.95]), pointerFade = tw([1]);
+const crownTw = tw([bagX(n - 1), 0.62, ZH]);
+const flyer = { pos: tw([0, 0, 0]), sc: tw([1]), j: 0, until: 0 };
+let popupFx = null;
+
+// ================= captain's log (SVG, as in 2D) =================
+const stars = document.getElementById('stars');
+[[40, 14], [95, 30], [150, 10], [210, 24], [270, 8], [330, 20], [560, 12], [610, 30], [660, 9], [720, 22], [780, 12], [20, 34], [500, 26], [890, 40], [400, 40]]
+  .forEach(([x, y], s) => el('circle', { cx: x, cy: y, r: s % 3 ? 1 : 1.5, opacity: .8 }, stars));
+const logG = el('g', { class: 'mono', 'font-size': 11.5 }, bg);
+const nb = s => s.replace(/ /g, ' ');
+T(logG, 745, 82, "CAPTAIN'S LOG", { 'text-anchor': 'middle', 'font-weight': 800, 'font-size': 14, fill: '#5a3a12' });
+el('path', { d: 'M640,90 H850', stroke: '#8a6a3a', 'stroke-width': 1 }, logG);
+const head = (y, s) => T(logG, 614, y, s, { 'font-weight': 800, fill: '#8a4c10', 'font-size': 11, 'letter-spacing': 1 });
+function scalarRow(y, name, w) {
+  const t = el('text', { x: 614, y, fill: INK }, logG);
+  el('tspan', {}, t).textContent = nb((name + '            ').slice(0, w) + '= ');
+  return el('tspan', { 'font-weight': 700 }, t);
+}
+function arrayRow(y, name, len) {
+  const t = el('text', { x: 614, y, fill: INK }, logG);
+  el('tspan', {}, t).textContent = nb((name + '      ').slice(0, 6) + '= [');
+  const items = [];
+  for (let e = 0; e < len; e++) {
+    if (e) el('tspan', {}, t).textContent = ',';
+    items.push(el('tspan', { 'font-weight': 700 }, t));
+  }
+  el('tspan', {}, t).textContent = ']';
+  return items;
+}
+head(106, 'VARIABLES');
+const L = {};
+L.arr = arrayRow(123, 'arr', n);
+L.n = scalarRow(139, 'n', 6);
+L.k = scalarRow(155, 'k', 6);
+L.phase = scalarRow(171, 'phase', 6);
+L.i = scalarRow(187, 'i', 6);
+L.v = scalarRow(203, 'v', 6);
+T(logG, 700, 203, '(v = arr[i])', { fill: '#8a7350', 'font-size': 10 });
+L.count = arrayRow(219, 'count', k + 1);
+L.out = arrayRow(235, 'out', n);
+head(262, 'COUNTERS');
+L.steps = scalarRow(279, 'steps', 11);
+L.mistakes = scalarRow(295, 'mistakes', 11);
+L.best = scalarRow(311, 'best combo', 11);
+head(338, 'PSEUDOCODE');
+const CODE = [
+  'count = [0] * (k+1)',
+  'for i = 0 to n-1:',
+  '  count[arr[i]] += 1',
+  'for v = 1 to k:',
+  '  count[v] += count[v-1]',
+  'for i = n-1 down to 0:',
+  '  v = arr[i]',
+  '  count[v] -= 1',
+  '  out[count[v]] = arr[i]'
+];
+const codeHL = CODE.map((line, r) => {
+  const y = 357 + r * 18;
+  const rect = el('rect', { x: 608, y: y - 13, width: 274, height: 18, rx: 3, fill: '#ff9a3c', opacity: 0 }, logG);
+  T(logG, 614, y, nb(line), { fill: INK });
+  return rect;
+});
+T(logG, 614, 530, nb('Pirate code: equal worths keep'), { fill: '#8a7350', 'font-size': 10.5 });
+T(logG, 614, 544, nb('their dig order (stable sort).'), { fill: '#8a7350', 'font-size': 10.5 });
+function setVal(ts, s) {
+  s = String(s);
+  if (ts._v !== s) {
+    ts.textContent = s;
+    ts.setAttribute('fill', ts._v === undefined || quiet ? INK : ORANGE);
+    ts._v = s;
+  } else if (!quiet) ts.setAttribute('fill', INK);
+}
+
+// ================= HUD: combo meter, parrot, bubble, overlay =================
+const meterG = el('g', {}, hud);
+el('rect', { x: 384, y: 62, width: 202, height: 18, rx: 9, fill: '#0b0603', opacity: .55 }, meterG);
+const meterT = T(meterG, 462, 75, 'Yo-ho', { 'text-anchor': 'end', 'font-size': 12, 'font-weight': 800, fill: '#f6d77a' });
+el('rect', { x: 470, y: 66, width: 110, height: 10, rx: 5, fill: '#1e1108', stroke: '#8a6a3a' }, meterG);
+const meterF = el('rect', { x: 470, y: 66, width: 0, height: 10, rx: 5, fill: '#f2c230' }, meterG);
+
+el('line', { x1: 16, y1: 537, x2: 66, y2: 537, stroke: '#2a180a', 'stroke-width': 5, 'stroke-linecap': 'round' }, hud);
+const parrot = el('g', { transform: 'translate(40,516)' }, hud);
+el('path', { d: 'M-4,12 L-13,34 L-4,31 L0,36 L4,29 Z', fill: '#2a6fd6' }, parrot);
+el('ellipse', { cx: 0, cy: 2, rx: 12, ry: 16, fill: '#d8262f' }, parrot);
+el('path', { d: 'M-11,-4 C-17,8 -11,20 -2,21 C-5,12 -5,2 -11,-4 Z', fill: '#2a6fd6' }, parrot);
+el('path', { d: 'M-11,-4 C-14,2 -13,6 -10,9 C-8,5 -8,1 -11,-4 Z', fill: '#f6c431' }, parrot);
+el('circle', { cx: 2, cy: -17, r: 10, fill: '#d8262f' }, parrot);
+el('circle', { cx: 6, cy: -19, r: 3.6, fill: '#fff' }, parrot);
+el('circle', { cx: 7, cy: -19, r: 1.7, fill: '#111' }, parrot);
+el('path', { d: 'M9,-17 C16,-18 17,-10 12,-7 C12,-10 11,-12 8,-12 Z', fill: '#f2e4c4', stroke: '#333', 'stroke-width': .6 }, parrot);
+el('path', { d: 'M-9,-24 L2,-38 L13,-24 Z', fill: '#151515' }, parrot);
+el('circle', { cx: 2, cy: -29, r: 2, fill: '#eee' }, parrot);
+el('path', { d: 'M-4,18 L-4,21 M4,18 L4,21', stroke: '#f08a24', 'stroke-width': 2.5, 'stroke-linecap': 'round' }, parrot);
+const bubble = el('path', { d: 'M86,478 H574 Q586,478 586,490 V534 Q586,546 574,546 H86 Q74,546 74,534 V518 L58,507 L74,500 V490 Q74,478 86,478 Z', 'stroke-width': 2 }, hud);
+const bubbleL1 = T(hud, 88, 503, '', { 'font-size': 13.5, 'font-weight': 800 });
+const bubbleL2 = T(hud, 88, 527, '', { 'font-size': 13, fill: '#2b1d0c' });
+const live = document.getElementById('live');
+
+const overlay = el('g', { id: 'overlay', opacity: 0, style: 'cursor:pointer' }, hud);
+el('rect', { x: 10, y: 56, width: 582, height: 496, rx: 10, fill: '#050a1e', opacity: .72 }, overlay);
+el('rect', { x: 121, y: 140, width: 360, height: 300, rx: 14, fill: '#2b1a0d', stroke: '#f2c230', 'stroke-width': 3 }, overlay);
+T(overlay, 301, 186, 'Treasure sorted!', { 'text-anchor': 'middle', 'font-size': 30, 'font-weight': 800, fill: '#ffd54a', 'font-family': 'Georgia, serif' });
+function starPath(r1, r2) {
+  let d = '';
+  for (let p = 0; p < 10; p++) {
+    const a = -Math.PI / 2 + p * Math.PI / 5, r = p % 2 ? r2 : r1;
+    d += (p ? 'L' : 'M') + (Math.cos(a) * r).toFixed(1) + ',' + (Math.sin(a) * r).toFixed(1);
+  }
+  return d + 'Z';
+}
+const doubloons = [0, 1, 2].map(d => {
+  const g = el('g', { transform: `translate(${251 + d * 50},228)` }, overlay);
+  const c = el('circle', { r: 18, 'stroke-width': 2 }, g);
+  el('circle', { r: 13, fill: 'none', stroke: '#000', 'stroke-opacity': .25 }, g);
+  const s = el('path', { d: starPath(8, 3.5) }, g);
+  return { c, s };
+});
+const OT = { 'text-anchor': 'middle', 'font-size': 15, fill: '#f6e6c0' };
+const ovShare = T(overlay, 301, 280, '', Object.assign({}, OT, { 'font-weight': 800, fill: '#ffd54a', 'font-size': 16 }));
+const ovSteps = T(overlay, 301, 306, '', OT);
+const ovMist = T(overlay, 301, 328, '', OT);
+const ovBest = T(overlay, 301, 350, '', OT);
+const ovCode = T(overlay, 301, 380, '', Object.assign({}, OT, { 'font-weight': 800, fill: '#3ddc84' }));
+T(overlay, 301, 420, 'Click here for a new voyage (N)', Object.assign({}, OT, { 'font-size': 12.5, fill: '#b9a57a' }));
+const confG = el('g', { 'clip-path': 'url(#deckClip)' }, overlay);
+const conf = [];
+for (let c = 0; c < 32; c++)
+  conf.push(el('ellipse', { cx: 301, cy: 200, rx: 6, ry: 6, fill: c % 3 ? '#f2c230' : '#ffe27a', stroke: '#9a6a06', 'stroke-width': 1, opacity: 0 }, confG));
+overlay.addEventListener('click', () => { if (endStage >= 3) newVoyage(); });
+
+// ================= HTML controls =================
+const p1 = document.getElementById('p1'), p2 = document.getElementById('p2'), p3 = document.getElementById('p3');
+const phaseLbl = document.getElementById('phaseLbl');
+const sndBtn = document.getElementById('snd'), newBtn = document.getElementById('newv');
+const barrelBtns = [], choiceBtns = [];
+for (let b = 0; b <= k; b++) {
+  const bt = document.createElement('button');
+  bt.type = 'button'; bt.textContent = 'Barrel ' + b;
+  bt.addEventListener('click', () => answerBarrel(b));
+  p1.appendChild(bt); barrelBtns.push(bt);
+}
+const p2q = document.createElement('span');
+p2q.className = 'q';
+p2.appendChild(p2q);
+for (let c = 0; c < 3; c++) {
+  const bt = document.createElement('button');
+  bt.type = 'button';
+  bt.addEventListener('click', () => answerChoice(c));
+  p2.appendChild(bt); choiceBtns.push(bt);
+}
+sndBtn.addEventListener('click', toggleSound);
+newBtn.addEventListener('click', newVoyage);
+
+// ================= sound (Web Audio, no files) =================
+let actx = null;
+function ac() {
+  if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; actx = new C(); }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+function tone(f, when, dur, type, vol, f2) {
+  const a = ac(); if (!a) return;
+  const t = a.currentTime + when, o = a.createOscillator(), g = a.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function sClink() { if (!soundOn) return; tone(1900, 0, .12, 'triangle', .16); tone(2850, .045, .2, 'sine', .1); }
+const SCALE = [392, 440, 494, 523, 587, 659, 740, 784, 880];
+function sShanty(c) {
+  if (!soundOn) return;
+  tone(SCALE[Math.min(c - 2, SCALE.length - 2)], .1, .14, 'square', .045);
+  tone(SCALE[Math.min(c - 1, SCALE.length - 1)], .22, .24, 'square', .045);
+}
+function sThud() {
+  if (!soundOn) return;
+  const a = ac(); if (!a) return;
+  tone(110, 0, .55, 'sine', .55, 32);
+  const len = Math.floor(a.sampleRate * .3), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let s = 0; s < len; s++) d[s] = (Math.random() * 2 - 1) * Math.pow(1 - s / len, 3);
+  const src = a.createBufferSource(), lp = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 380; g.gain.value = .5;
+  src.connect(lp).connect(g).connect(a.destination); src.start();
+}
+function sFanfare() { if (!soundOn) return; [523, 659, 784, 1047].forEach((f, s) => tone(f, s * .12, .3, 'triangle', .09)); }
+function toggleSound() {
+  soundOn = !soundOn;
+  sndBtn.textContent = soundOn ? 'Sound on (M)' : 'Sound off (M)';
+  sndBtn.setAttribute('aria-pressed', String(soundOn));
+  if (soundOn) sClink();
+}
+
+// ================= game helpers =================
+const lbl = j => arr[j] + tags[j];
+function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
+function shake(list) { const now = performance.now(); list.forEach(o => { o.shake = now; }); }
+function showPopup(wp, s) { popupFx = { wp, s, t0: performance.now() }; }
+function validArr(a) {
+  const c = Array(k + 1).fill(0);
+  a.forEach(x => c[x]++);
+  const sorted = a.every((x, j) => j === 0 || a[j - 1] <= x);
+  return c.some(x => x >= 3) && c.some(x => x === 0) && !sorted;
+}
+function makeArr() {
+  let a;
+  do a = Array.from({ length: n }, () => Math.floor(Math.random() * (k + 1)));
+  while (!validArr(a));
+  return a;
+}
+function codeKept() {
+  const seen = Array(k + 1).fill(-1);
+  for (let c = 0; c < n; c++) {
+    const j = placed.indexOf(c);
+    if (j < 0) return false;
+    const t = tags[j].charCodeAt(0);
+    if (t <= seen[arr[j]]) return false;
+    seen[arr[j]] = t;
+  }
+  return true;
+}
+
+// ================= answers =================
+function right(wp) {
+  steps++;
+  const now = performance.now();
+  combo = combo > 0 && now - lastRight <= 2000 ? combo + 1 : 1;
+  lastRight = now;
+  best = Math.max(best, combo);
+  sClink();
+  if (combo >= 2) { sShanty(combo); showPopup(wp, `Yo-ho x${combo}!`); }
+}
+function wrong(text, objs) {
+  mistakes++;
+  combo = 0;
+  msg = { kind: 'err', text };
+  sThud();
+  draw();
+  shake(objs);
+}
+function answerBarrel(b) {
+  if (phase !== 1) return;
+  const val = arr[i];
+  if (b !== val) {
+    wrong(`Squawk! Bag ${lbl(i)} is worth ${val}, so it goes in barrel ${val}, not ${b}.`, [bags[i], barrels[b]]);
+    return;
+  }
+  right([barrelX(b), 2.3, ZB]);
+  flyBag(i, b);
+  count[val] += 1;
+  tallied[i] = true;
+  hl = 2;
+  msg = { kind: 'info', text: `Aye! count[${val}] is now ${count[val]}.` };
+  i += 1;
+  if (i === n) {
+    phase = 2; v = 1;
+    chalk[0] = count[0];
+    makeChoices();
+    msg = { kind: 'phase', text: 'Phase 2: Chart the hold!' };
+  } else v = arr[i];
+  draw();
+}
+function makeChoices() {
+  const a = count[v], b = count[v - 1], ans = a + b;
+  const wrongs = [a, v < k ? a + count[v + 1] : -1, b, ans + 1, ans - 1, ans + 2]
+    .filter((x, p, all) => x >= 0 && x !== ans && all.indexOf(x) === p);
+  choices = [ans, wrongs[0], wrongs[1]];
+  for (let s = 2; s > 0; s--) { const r = Math.floor(Math.random() * (s + 1)); [choices[s], choices[r]] = [choices[r], choices[s]]; }
+}
+function answerChoice(c) {
+  if (phase !== 2) return;
+  const a = count[v], b = count[v - 1], ans = a + b;
+  if (choices[c] !== ans) {
+    wrong(`Squawk! count[${v}] + count[${v - 1}] is ${a} + ${b} = ${ans}, not ${choices[c]}.`, [barrels[v], barrels[v - 1]]);
+    return;
+  }
+  right([barrelX(v), 2.3, ZB]);
+  count[v] = ans;
+  chalk[v] = ans;
+  hl = 4;
+  msg = { kind: 'info', text: ans > 0
+    ? `Aye! ${a} + ${b} = ${ans}: worths 0–${v} fill crates 0–${ans - 1}.`
+    : `Aye! 0 + 0 = 0: no bags worth ${v} or less.` };
+  v += 1;
+  if (v > k) {
+    phase = 3; i = n - 1; v = arr[i];
+    msg = { kind: 'phase', text: 'Phase 3: Stow the treasure!' };
+  } else makeChoices();
+  draw();
+}
+function answerCrate(c) {
+  if (phase !== 3) return;
+  const target = count[v] - 1;
+  if (c !== target) {
+    wrong(`Squawk! count[${v}] is ${count[v]}, so ${lbl(i)} goes in crate ${target}.`, [bags[i], crates[c]]);
+    return;
+  }
+  right([bagX(c), 1.7, ZH]);
+  count[v] -= 1;
+  out[c] = arr[i];
+  placed[i] = c;
+  hl = 8;
+  msg = { kind: 'info', text: `Aye! ${lbl(i)} stowed in crate ${c}; count[${v}] is now ${count[v]}.` };
+  i -= 1;
+  if (i < 0) {
+    phase = 4;
+    msg = codeKept()
+      ? { kind: 'ok', text: 'Pirate code kept! Every worth reads a, b, c… left to right.' }
+      : { kind: 'err', text: 'Mutiny! The dig order got scrambled.' };
+    draw();
+    finish();
+    return;
+  }
+  v = arr[i];
+  draw();
+}
+function finish() {
+  const r = reduced.matches;
+  later(r ? 0 : 700, () => { endStage = 1; draw(); });
+  later(r ? 0 : 1250, () => { endStage = 2; draw(); });
+  later(r ? 60 : 2000, () => { endStage = 3; draw(); sFanfare(); confetti(); });
+}
+function flyBag(j, b) {
+  if (!animOn) return;
+  flyer.j = j;
+  flyer.pos.from = [bagX(j), 0.25, ZP]; flyer.pos.to = [barrelX(b), 1.05, ZB];
+  flyer.pos.t0 = performance.now(); flyer.pos.dur = 600; flyer.pos.hop = 2.2;
+  flyer.sc.from = [1]; flyer.sc.to = [0.45]; flyer.sc.t0 = flyer.pos.t0; flyer.sc.dur = 600;
+  flyer.until = flyer.pos.t0 + 600;
+}
+function confetti() {
+  if (reduced.matches) return;
+  const g = ++confGen, t0 = performance.now();
+  const ps = conf.map(c => ({ c, vx: (Math.random() * 2 - 1) * 230, vy: -(140 + Math.random() * 280), sp: 4 + Math.random() * 9, ph: Math.random() * 6 }));
+  function step(now) {
+    if (g !== confGen) return;
+    const t = (now - t0) / 1000;
+    ps.forEach(p => {
+      p.c.setAttribute('cx', (301 + p.vx * t).toFixed(1));
+      p.c.setAttribute('cy', (190 + p.vy * t + 320 * t * t).toFixed(1));
+      p.c.setAttribute('rx', (6 * Math.abs(Math.cos(p.ph + p.sp * t)) + .6).toFixed(2));
+      p.c.setAttribute('opacity', t < 1.3 ? 1 : Math.max(0, 1 - (t - 1.3) / .5));
+    });
+    if (t < 1.8) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+function stopConfetti() { confGen++; conf.forEach(c => c.setAttribute('opacity', 0)); }
+
+// ================= draw: set targets, log and HUD (render() paints) =================
+const PHASE_NAME = ['', '1 (tally)', '2 (totals)', '3 (stow)', 'done'];
+const BUBBLE = {
+  info: { fill: '#fff8e6', stroke: '#8a6a3a', text: '#6a4210' },
+  err: { fill: '#ffe1e1', stroke: '#b3122a', text: '#c4001d' },
+  phase: { fill: '#dcf1ff', stroke: '#3a7fc0', text: '#0a5a99' },
+  ok: { fill: '#e2f8e8', stroke: '#1f9e5a', text: '#137a3a' }
+};
+function prompt() {
+  if (phase === 1) return `Bag ${lbl(i)} (index ${i}): click its barrel or press 0–4.`;
+  if (phase === 2) return `count[${v}] = count[${v}] + count[${v - 1}] = ?   Pick an answer (keys 1–3).`;
+  if (phase === 3) return `Stow bag ${lbl(i)} (worth ${v}): click its crate, count[v] − 1.`;
+  return 'The captain claims crate 9! Press N for a new voyage.';
+}
+function draw() {
+  const done = phase === 4;
+  // bags
+  for (let j = 0; j < n; j++) {
+    const B = bags[j], inCrate = placed[j] >= 0;
+    const to = inCrate ? [bagX(placed[j]), CRATE_FLOOR, ZH] : [bagX(j), 0, ZP];
+    const moving = Math.abs(B.pos.to[2] - to[2]) > 1;
+    twSet(B.pos, to, moving ? 2.4 : 0, moving ? 700 : 550);
+    B.cur = (phase === 1 || phase === 3) && j === i;
+    B.cap = endStage >= 1 && placed[j] === n - 1;
+    twSet(B.lift, [B.cur ? 0.28 : B.cap ? 0.55 : 0], 0, 300);
+    twSet(B.fade, [done || B.cur ? 1 : inCrate ? .88 : (phase === 1 && tallied[j]) ? .35 : .45], 0, 300);
+  }
+  // barrels
+  for (let b = 0; b <= k; b++) {
+    const B = barrels[b];
+    B.act = (phase === 2 && (b === v || b === v - 1)) || (phase === 3 && b === v);
+    twSet(B.lift, [B.act ? 0.22 : 0], 0, 300);
+    twSet(B.fade, [phase === 1 || done || B.act ? 1 : .4], 0, 300);
+  }
+  crates.forEach(c => twSet(c.fade, [phase === 3 || done ? 1 : .45], 0, 300));
+  // pointer
+  if (phase === 1 || phase === 3) twSet(pointerTw, [bagX(i), 0, ZP + 0.95]);
+  twSet(pointerFade, [phase === 1 || phase === 3 ? 1 : 0], 0, 250);
+  // crown
+  const capY = CRATE_FLOOR + 0.55 + 0.93;
+  twSet(crownTw, endStage === 0 ? [bagX(n - 1), 1.38, ZH] : endStage === 1 ? [bagX(n - 1), capY + 1.1, ZH] : [bagX(n - 1), capY, ZH], 0, 500);
+
+  // parrot's bubble
+  const st = BUBBLE[msg.kind];
+  bubble.setAttribute('fill', st.fill); bubble.setAttribute('stroke', st.stroke);
+  bubbleL1.textContent = msg.text; bubbleL1.setAttribute('fill', st.text);
+  bubbleL2.textContent = prompt();
+  live.textContent = msg.text + ' ' + prompt();
+
+  // captain's log
+  arr.forEach((x, j) => setVal(L.arr[j], x));
+  setVal(L.n, n); setVal(L.k, k);
+  setVal(L.phase, PHASE_NAME[phase]);
+  setVal(L.i, phase === 1 || phase === 3 ? i : '-');
+  setVal(L.v, done ? '-' : v);
+  count.forEach((x, b) => setVal(L.count[b], x));
+  out.forEach((x, c) => setVal(L.out[c], x === null ? '_' : x));
+  setVal(L.steps, steps); setVal(L.mistakes, mistakes); setVal(L.best, best);
+  codeHL.forEach((r, ln) => r.setAttribute('opacity', ln === hl ? .85 : 0));
+
+  // controls
+  phaseLbl.textContent = ['', 'Phase 1 · Tally the loot', 'Phase 2 · Chart the hold', 'Phase 3 · Stow the treasure', 'Voyage complete'][phase];
+  p1.hidden = phase !== 1;
+  p2.hidden = phase !== 2;
+  p3.hidden = !(phase === 3 || done);
+  p3.textContent = done ? 'The hold is full.' : 'Click a crate in the hold (or press 0–9)';
+  p2q.textContent = phase === 2 ? `count[${v}] =` : '';
+  choiceBtns.forEach((bt, c) => {
+    bt.textContent = choices[c] ?? '';
+    bt.setAttribute('aria-label', `Answer ${choices[c] ?? ''} (key ${c + 1})`);
+    bt.disabled = done;
+  });
+  barrelBtns.forEach(bt => bt.disabled = done);
+  sndBtn.disabled = done;
+
+  // overlay
+  if (done) {
+    const capJ = placed.indexOf(n - 1), w = arr[capJ];
+    const r = mistakes === 0 ? 3 : mistakes <= 2 ? 2 : 1;
+    doubloons.forEach((d, p) => {
+      d.c.setAttribute('fill', p < r ? '#f2c230' : '#4a3a22');
+      d.c.setAttribute('stroke', p < r ? '#9a6a06' : '#2a1d0c');
+      d.s.setAttribute('fill', p < r ? '#fff1a8' : '#5e4a2c');
+    });
+    ovShare.textContent = `Largest share: ${w} gold bar${w === 1 ? '' : 's'} (bag ${lbl(capJ)})`;
+    ovSteps.textContent = `Steps: ${steps}`;
+    ovMist.textContent = `Mistakes: ${mistakes}`;
+    ovBest.textContent = `Best combo: x${best}`;
+    ovCode.textContent = codeKept() ? 'Pirate code kept!' : '';
+  }
+  overlay.style.opacity = endStage >= 3 ? 1 : 0;
+  overlay.style.pointerEvents = endStage >= 3 ? 'all' : 'none';
+}
+
+// ================= render: paint the 3D deck every frame =================
+function textAt(x, y, s, str, size, color, o) {
+  o = o || {};
+  const px = Math.max(7, size * s);
+  ctx.font = `${o.w || 700} ${px.toFixed(1)}px ${o.f || 'Georgia, serif'}`;
+  ctx.textAlign = o.al || 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(str).width;
+  const x0 = o.al === 'left' ? x : o.al === 'right' ? x - w : x - w / 2;
+  if (o.bg) {
+    ctx.fillStyle = o.bg;
+    ctx.strokeStyle = o.bs || 'rgba(0,0,0,.4)';
+    ctx.lineWidth = Math.max(1, px * .08);
+    ctx.beginPath();
+    const pad = px * .28;
+    if (ctx.roundRect) ctx.roundRect(x0 - pad, y - px * .62, w + pad * 2, px * 1.24, px * .25);
+    else ctx.rect(x0 - pad, y - px * .62, w + pad * 2, px * 1.24);
+    ctx.fill(); ctx.stroke();
+  }
+  if (o.st) { ctx.lineWidth = px * .18; ctx.strokeStyle = o.st; ctx.lineJoin = 'round'; ctx.strokeText(str, x, y); }
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+  return [x0 - px * .3, y - px * .65, x0 + w + px * .3, y + px * .65];
+}
+function halo(x, y, s, r, alpha) {
+  const R = r * s, g = ctx.createRadialGradient(x, y, 0, x, y, R);
+  g.addColorStop(0, `rgba(255,214,80,${alpha})`);
+  g.addColorStop(1, 'rgba(255,214,80,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+}
+const bagCol = j => key => key === 'body' || key === 'neck' ? COL[arr[j]].f : null;
+
+let lastList = [];
+function render(now) {
+  // size
+  const r = canvas.getBoundingClientRect();
+  const nd = window.devicePixelRatio || 1;
+  if (Math.round(r.width * nd) !== canvas.width || Math.round(r.height * nd) !== canvas.height || nd !== dpr) {
+    dpr = nd; canvas.width = Math.round(r.width * nd); canvas.height = Math.round(r.height * nd);
+  }
+  W = r.width; H = r.height;
+  if (W < 10) { requestAnimationFrame(render); return; }
+  ctx.setTransform(dpr * 1, 0, 0, dpr, 0, 0);
+  // a 582-wide design is scaled so sizes match at every page width
+  setupCam();
+  const t = reduced.matches ? 0 : now / 1000;
+
+  // sky and sea backdrop
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#081634'); g.addColorStop(1, '#0d2a58');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  // sea: a gently rolling grid
+  const sea = [];
+  const SX = 12, SZ = 10, x0 = -40, x1 = 40, z0 = -46, z1 = 16;
+  const sv = [];
+  for (let a = 0; a <= SZ; a++) for (let b = 0; b <= SX; b++) {
+    const x = x0 + (x1 - x0) * b / SX, z = z0 + (z1 - z0) * a / SZ;
+    sv.push([x, -0.9 + 0.35 * Math.sin(x * 0.35 + t * 1.1) + 0.3 * Math.cos(z * 0.45 + t * 0.8), z]);
+  }
+  const seaMesh = { v: sv, f: [] };
+  for (let a = 0; a < SZ; a++) for (let b = 0; b < SX; b++) {
+    const q = a * (SX + 1) + b, idx = [q, q + SX + 1, q + SX + 2, q + 1];
+    seaMesh.f.push({ i: idx, n: newell(idx.map(z => sv[z])), c: 'sea', ds: true });
+  }
+  pushMesh(sea, seaMesh, [0, 0, 0], 1);
+  drawList(sea);
+
+  // deck (ground layer)
+  const ground = [];
+  pushMesh(ground, DECK, [0, 0, 0], 1);
+  drawList(ground);
+
+  // ground decals: hold floor, lantern pools, chalk marks, gold rings
+  const hold = [[-6.15, ZH - 0.72], [6.15, ZH - 0.72], [6.15, ZH + 0.72], [-6.15, ZH + 0.72]].map(([x, z]) => toCam([x, 0.01, z]));
+  if (hold.every(c => c[2] > NEAR)) { pathPts(hold.map(proj)); ctx.fillStyle = 'rgba(20,10,3,.55)'; ctx.fill(); }
+  [[-6.85, -6.1], [6.85, -6.1]].forEach(([x, z]) => {
+    const pts = groundPoly(x, z, 3.2, 24), c = toCam([x, 0, z]);
+    if (!pts) return;
+    const [cx, cy] = proj(c), R = 3.2 * focal / c[2];
+    const gg = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+    gg.addColorStop(0, 'rgba(255,190,90,.28)'); gg.addColorStop(1, 'rgba(255,190,90,0)');
+    pathPts(pts); ctx.fillStyle = gg; ctx.fill();
+  });
+  const firstAt = {};
+  for (let b = 0; b <= k; b++) {
+    if (chalk[b] == null) continue;
+    const x = bagX(chalk[b]) - 0.6;
+    const a = toCam([x, 0.015, ZH - 0.75]), c = toCam([x, 0.015, ZH + 0.95]);
+    if (a[2] < NEAR || c[2] < NEAR) continue;
+    const pa = proj(a), pc = proj(c);
+    ctx.save();
+    ctx.setLineDash([6, 4]); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(243,241,230,.9)'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pc[0], pc[1]); ctx.stroke();
+    ctx.restore();
+    if (firstAt[x] === undefined) firstAt[x] = ['end ' + b, x, chalk[b] === n]; else firstAt[x][0] += '·' + b;
+  }
+  const rings = [];
+  bags.forEach((B, j) => { if (B.cur || B.cap) { const p = twGet(B.pos, now); rings.push([p[0], p[2]]); } });
+  barrels.forEach((B, b) => { if (B.act) rings.push([barrelX(b), ZB]); });
+  rings.forEach(([x, z]) => {
+    const pts = groundPoly(x, z, 0.68, 28);
+    if (!pts) return;
+    pathPts(pts); ctx.lineWidth = 3; ctx.strokeStyle = GOLD; ctx.stroke();
+  });
+
+  // sorted objects and labels
+  const list = [];
+  pushMesh(list, RAILS, [0, 0, 0], 1);
+  [[-6.85, 2.08, -6.1], [6.85, 2.08, -6.1]].forEach(p => pushSprite(list, p, 0.5, 1, (x, y, s) => halo(x, y, s, 0.9, .55)));
+
+  // row signs: pile and barrels at the left end of their rows, hold sign just behind the crates
+  [['LOOT PILE', 'arr', [-6.3, 1.35, ZP]], ['TALLY BARRELS', 'count', [-6.3, 0.35, ZB]], ['TREASURE HOLD', 'out', [0, 0.02, ZH - 1.05]]].forEach(([a, b, wp]) =>
+    pushSprite(list, wp, 0.2, 1, (x, y, s) => {
+      const r1 = textAt(x, y - .14 * s, s, a, .17, '#f6e3b8', { w: 800, f: 'system-ui, sans-serif', bg: '#3b230f', bs: '#c99a55' });
+      textAt(x, y + .13 * s, s, b, .18, '#ffd27a', { w: 700, f: 'ui-monospace, Menlo, monospace', st: 'rgba(0,0,0,.6)' });
+      return r1;
+    }));
+
+  // indices under the pile and the crates
+  for (let j = 0; j < n; j++) {
+    pushSprite(list, [bagX(j), 0.02, ZP + 0.62], 0, .85, (x, y, s) => textAt(x, y, s, String(j), .3, '#e8d3a5', { w: 700, f: 'system-ui, sans-serif' }));
+    pushSprite(list, [bagX(j), 0.02, ZH + 0.78], 0, .85, (x, y, s) => textAt(x, y, s, String(j), .3, '#e8d3a5', { w: 700, f: 'system-ui, sans-serif' }));
+  }
+  Object.values(firstAt).forEach(([s, x, last]) => pushSprite(list, [x - (last ? 0.12 : 0), 0.02, ZH + 1.2], 0, 1,
+    (sx, sy, sc) => textAt(sx, sy, sc, s, .27, '#f3f1e6', { w: 700, f: '"Chalkboard SE","Comic Sans MS",cursive', al: last ? 'right' : 'center' })));
+
+  // crates
+  crates.forEach((C, c) => {
+    const a = twGet(C.fade, now)[0];
+    pushMesh(list, CRATE, [bagX(c) + shakeOff(C.shake, now), 0, ZH], 1, { alpha: a, owner: { t: 'c', i: c } });
+  });
+
+  // barrels with coin stacks, counts, plaques and chalk totals
+  barrels.forEach((B, b) => {
+    const a = twGet(B.fade, now)[0], ly = twGet(B.lift, now)[0], x = barrelX(b) + shakeOff(B.shake, now);
+    const own = { t: 'b', i: b };
+    if (B.act) pushSprite(list, [x, 0.5 + ly, ZB], 0.9, 1, (sx, sy, s) => halo(sx, sy, s, 1.1, .45));
+    pushMesh(list, BARREL, [x, ly, ZB], 1, { alpha: a, owner: own });
+    for (let c = 0; c < Math.min(count[b], n); c++)
+      pushMesh(list, COIN, [x + (c % 2 ? .03 : -.03), ly + 1.0 + c * 0.075, ZB], 1, { alpha: a, owner: own, bias: -0.05 * c });
+    pushSprite(list, [x, 0.5 + ly, ZB + 0.56], -0.45, a, (sx, sy, s) => textAt(sx, sy, s, String(count[b]), .5, '#fff4d6', { w: 800, st: '#2e1a0a' }), own);
+    pushSprite(list, [x, 0.02, ZB + 0.92], 0, a, (sx, sy, s) => {
+      ctx.fillStyle = COL[b].h; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(sx, sy, .2 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      return textAt(sx, sy, s, String(b), .24, COL[b].t, { w: 800, f: 'system-ui, sans-serif' });
+    }, own);
+    if (chalk[b] != null)
+      pushSprite(list, [x + 0.9, 0.55 + ly, ZB], -0.2, 1, (sx, sy, s) => textAt(sx, sy, s, 'Σ' + chalk[b], .36, '#f3f1e6', { w: 700, f: '"Chalkboard SE","Comic Sans MS",cursive', st: 'rgba(20,10,4,.6)' }));
+  });
+
+  // bags
+  const kept = phase === 4 && codeKept();
+  bags.forEach((B, j) => {
+    const p = twGet(B.pos, now), ly = twGet(B.lift, now)[0], a = twGet(B.fade, now)[0];
+    const x = p[0] + shakeOff(B.shake, now), y = p[1] + ly, z = p[2];
+    const own = placed[j] >= 0 ? { t: 'c', i: placed[j] } : null;
+    if (B.cur || B.cap) pushSprite(list, [x, y + 0.5, z], 0.8, 1, (sx, sy, s) => halo(sx, sy, s, B.cap ? 1.25 : 0.95, B.cap ? .85 : .5));
+    pushMesh(list, BAG, [x, y, z], 1, { alpha: a, owner: own, col: bagCol(j) });
+    pushSprite(list, [x, y + 0.42, z + 0.44], -0.2, a, (sx, sy, s) => textAt(sx, sy, s, String(arr[j]), .42, COL[arr[j]].t, { w: 800 }), own);
+    const green = endStage >= 1 && kept && placed[j] >= 0;
+    pushSprite(list, [x + 0.36, y + 1.02, z], -0.3, a, (sx, sy, s) => textAt(sx, sy, s, lbl(j), .22, green ? '#053a1a' : '#4a3010',
+      { w: 800, f: 'system-ui, sans-serif', bg: green ? '#3ddc84' : '#f6ebcf', bs: '#7a5a2a' }), own);
+  });
+
+  // flying bag (phase 1 toss)
+  if (now < flyer.until) {
+    const p = twGet(flyer.pos, now), s = twGet(flyer.sc, now)[0];
+    pushMesh(list, BAG, p, s, { col: bagCol(flyer.j), bias: -1 });
+  }
+
+  // crown
+  pushMesh(list, CROWN, twGet(crownTw, now), 1, { bias: -0.4 });
+
+  // pointer: white hook under the current bag with "i = ..."
+  const pa = twGet(pointerFade, now)[0];
+  if (pa > 0.01) {
+    pushSprite(list, twGet(pointerTw, now), -0.5, pa, (x, y, s) => {
+      const u = 0.42 * s;
+      ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = Math.max(2, u * .14); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x, y + u * .15); ctx.lineTo(x, y + u * .75);
+      ctx.quadraticCurveTo(x, y + u * 1.05, x - u * .28, y + u * 1.05);
+      ctx.quadraticCurveTo(x - u * .5, y + u * 1.05, x - u * .5, y + u * .8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - u * .22, y + u * .3); ctx.lineTo(x, y); ctx.lineTo(x + u * .22, y + u * .3); ctx.closePath(); ctx.fill();
+      return textAt(x, y + u * 1.45, s, `i = ${i}`, .3, '#fff', { w: 800, f: 'ui-monospace, Menlo, monospace', st: 'rgba(0,0,0,.5)' });
+    });
+  }
+
+  // combo popup
+  if (popupFx) {
+    const e = (now - popupFx.t0) / 1000;
+    if (e > (reduced.matches ? .8 : 1)) popupFx = null;
+    else {
+      const rise = reduced.matches ? 0 : e * 0.8, al = reduced.matches ? 1 : Math.min(1, e * 6, (1 - e) * 2.5);
+      const wp = [popupFx.wp[0], popupFx.wp[1] + rise, popupFx.wp[2]], s = popupFx.s;
+      pushSprite(list, wp, -3, al, (x, y, sc) => textAt(x, y, sc, s, .45, '#ffd54a', { w: 900, st: '#3a2208' }));
+    }
+  }
+
+  drawList(list);
+  lastList = list;
+
+  // combo meter (HUD)
+  if (combo > 0 && now - lastRight > 2000) combo = 0;
+  const f = combo > 0 ? Math.max(0, 1 - (now - lastRight) / 2000) : 0;
+  meterF.setAttribute('width', (110 * f).toFixed(1));
+  meterT.textContent = combo > 0 ? `Yo-ho x${combo}` : 'Yo-ho combo';
+
+  requestAnimationFrame(render);
+}
+
+// ================= picking and camera control =================
+function inPoly(p, x, y) {
+  let c = false;
+  for (let a = 0, b = p.length - 1; a < p.length; b = a++) {
+    if ((p[a][1] > y) !== (p[b][1] > y) && x < (p[b][0] - p[a][0]) * (y - p[a][1]) / (p[b][1] - p[a][1]) + p[a][0]) c = !c;
+  }
+  return c;
+}
+function pick(x, y) {
+  for (let q = lastList.length - 1; q >= 0; q--) {
+    const it = lastList[q];
+    if (it.draw) {
+      if (it.owner && it.box && x >= it.box[0] && x <= it.box[2] && y >= it.box[1] && y <= it.box[3]) return it.owner;
+      continue;
+    }
+    if (inPoly(it.p, x, y)) return it.owner;
+  }
+  return null;
+}
+function clickable(o) { return o && ((o.t === 'b' && phase === 1) || (o.t === 'c' && phase === 3)); }
+let drag = null;
+canvas.addEventListener('pointerdown', e => {
+  drag = { x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch, moved: false, id: e.pointerId };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  const r = canvas.getBoundingClientRect();
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) > 5) drag.moved = true;
+    if (drag.moved) {
+      cam.yaw = Math.max(-0.75, Math.min(0.75, drag.yaw - dx * 0.006));
+      cam.pitch = Math.max(0.5, Math.min(1.3, drag.pitch + dy * 0.005));
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
+  }
+  canvas.style.cursor = clickable(pick(e.clientX - r.left, e.clientY - r.top)) ? 'pointer' : 'grab';
+});
+canvas.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const wasDrag = drag.moved;
+  drag = null;
+  canvas.style.cursor = 'grab';
+  if (wasDrag) return;
+  const r = canvas.getBoundingClientRect();
+  const o = pick(e.clientX - r.left, e.clientY - r.top);
+  if (!o) return;
+  if (o.t === 'b') answerBarrel(o.i);
+  else if (o.t === 'c') answerCrate(o.i);
+});
+canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('dblclick', () => Object.assign(cam, CAM0));
+
+// ================= new voyage =================
+function newVoyage() {
+  timers.forEach(clearTimeout); timers = [];
+  flyer.until = 0; popupFx = null;
+  stopConfetti();
+  arr = makeArr();
+  count = Array(k + 1).fill(0);
+  out = Array(n).fill(null);
+  phase = 1; i = 0; v = arr[0];
+  steps = 0; mistakes = 0; combo = 0; best = 0; lastRight = 0;
+  hl = 0; placed = Array(n).fill(-1); tallied = Array(n).fill(false);
+  chalk = Array(k + 1).fill(null); choices = []; endStage = 0;
+  const seen = Array(k + 1).fill(0);
+  tags = arr.map(x => 'abcdefghij'[seen[x]++]);
+  msg = { kind: 'info', text: 'Ahoy! Tally the loot: toss each bag into the barrel of its worth.' };
+  quiet = true; draw(); quiet = false;
+}
+
+// ================= keyboard =================
+addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key;
+  if (key === 'n' || key === 'N') { e.preventDefault(); newVoyage(); return; }
+  if (phase === 4) return;
+  if (key === 'm' || key === 'M') { toggleSound(); return; }
+  if (/^[0-9]$/.test(key)) {
+    const d = +key;
+    if (phase === 1 && d <= k) answerBarrel(d);
+    else if (phase === 2 && d >= 1 && d <= 3) answerChoice(d - 1);
+    else if (phase === 3) answerCrate(d);
+  }
+});
+
+// ================= start =================
+newVoyage();
+requestAnimationFrame(render);
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  animOn = !reduced.matches;
+  stage.classList.add('anim');
+}));
+reduced.addEventListener && reduced.addEventListener('change', () => { animOn = !reduced.matches; });
+})();
+</script>
+</body>
+</html>

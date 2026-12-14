@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treasure Split</title>
+<style>
+  html, body { margin: 0; background: #061026; color: #e9eefc;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #wrap { max-width: 960px; margin: 0 auto; padding: 10px; }
+  #game { display: block; width: 100%; height: auto; user-select: none; -webkit-user-select: none; }
+  .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Courier New", monospace; }
+  .chalk { font-family: "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive; }
+  .click { cursor: pointer; }
+  /* transitions are switched on only after the first draw (class .anim on the svg) */
+  .anim .mv { transition: transform .55s cubic-bezier(.45,.05,.3,1), opacity .3s; }
+  .anim .lf { transition: transform .3s ease; }
+  .anim .fd { transition: opacity .3s; }
+  .anim #overlay { transition: opacity .6s; }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-6px); }
+    40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+  .shake { animation: shake .42s ease; }
+  @keyframes drift { to { transform: translateX(-80px); } }
+  .waves { animation: drift 7s linear infinite; }
+  @keyframes pop { 0% { opacity: 0; transform: translateY(4px); } 15% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-26px); } }
+  .pop { animation: pop 1s ease-out forwards; }
+  #controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin-top: 8px; }
+  #controls button { font: 600 14px system-ui, sans-serif; color: #2b1a0b;
+    background: linear-gradient(#ecd09a, #c99a55); border: 2px solid #6b4520; border-radius: 8px;
+    padding: 7px 12px; cursor: pointer; }
+  #controls button:disabled { opacity: .4; cursor: not-allowed; }
+  #controls button:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  .grp { display: flex; gap: 6px; align-items: center; }
+  .grp[hidden] { display: none; }
+  #phaseLbl { font-weight: 700; color: #f6d77a; }
+  #p2 { flex-direction: column; align-items: stretch; }
+  #p2 .q { color: #b9c8ec; font-size: 14px; text-align: center; }
+  #controls #p2 button { min-width: 90px; font: 800 18px Georgia, serif; padding: 5px 16px; }
+  .hint { color: #b9c8ec; font-size: 14px; }
+  .sr { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  @media (prefers-reduced-motion: reduce) {
+    .anim .mv, .anim .lf { transition: none; }
+    .shake, .waves, .pop { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+<svg id="game" viewBox="0 0 900 560" role="img" aria-labelledby="gameTitle">
+  <title id="gameTitle">Treasure Split: a counting sort game</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#040b1f"/><stop offset="1" stop-color="#12285a"/>
+    </linearGradient>
+    <radialGradient id="moonHalo">
+      <stop offset="0" stop-color="#fff7d6" stop-opacity=".45"/><stop offset="1" stop-color="#fff7d6" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="planks" width="120" height="52" patternUnits="userSpaceOnUse">
+      <rect width="120" height="52" fill="#4b301c"/>
+      <rect y="25" width="120" height="1.5" fill="#24150a"/>
+      <rect y="51" width="120" height="1.5" fill="#24150a"/>
+      <rect x="0" width="1.5" height="26" fill="#24150a"/>
+      <rect x="60" y="26" width="1.5" height="26" fill="#24150a"/>
+      <path d="M8,9 C40,6 70,12 112,8 M14,40 C50,37 80,43 116,38" stroke="#5a3a22" stroke-width="1" fill="none"/>
+      <circle cx="5" cy="13" r="1.3" fill="#1c1006"/><circle cx="65" cy="39" r="1.3" fill="#1c1006"/>
+    </pattern>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="6"/></filter>
+    <clipPath id="deckClip"><rect x="10" y="56" width="582" height="496" rx="10"/></clipPath>
+    <clipPath id="seaClip"><rect x="0" y="36" width="900" height="24"/></clipPath>
+  </defs>
+
+  <rect width="900" height="560" fill="url(#sky)"/>
+  <g id="stars" fill="#fff"></g>
+  <circle cx="852" cy="26" r="34" fill="url(#moonHalo)"/>
+  <circle cx="852" cy="26" r="15" fill="#f6f1d3"/>
+  <circle cx="847" cy="22" r="3" fill="#e2dbb4"/><circle cx="857" cy="31" r="2" fill="#e2dbb4"/>
+  <rect x="0" y="42" width="900" height="518" fill="#0a1f47"/>
+  <g clip-path="url(#seaClip)">
+    <path class="waves" fill="none" stroke="#3f6fb8" stroke-width="2" stroke-opacity=".7"
+      d="M0,46 q20,-6 40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0"/>
+  </g>
+  <text x="450" y="31" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="27"
+    font-weight="700" fill="#f6d77a" letter-spacing="1">Treasure Split</text>
+
+  <!-- deck -->
+  <rect x="10" y="56" width="582" height="496" rx="10" fill="url(#planks)" stroke="#1e1108" stroke-width="4"/>
+  <!-- captain's log parchment -->
+  <path d="M604,58 Q745,52 888,58 L886,550 Q745,556 602,550 Z" fill="#ecdcb2" stroke="#8a6a3a" stroke-width="2"/>
+  <path d="M604,58 Q745,52 888,58 L886,550 Q745,556 602,550 Z" fill="none" stroke="#c9ad78" stroke-width="7" stroke-opacity=".5"/>
+</svg>
+
+<div id="controls">
+  <span id="phaseLbl"></span>
+  <span class="grp" id="p1"></span>
+  <span class="grp" id="p2"></span>
+  <span class="grp hint" id="p3"></span>
+  <button id="snd" type="button">Sound on (M)</button>
+  <button id="newv" type="button">New voyage (N)</button>
+</div>
+<div id="live" class="sr" aria-live="polite"></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const NS = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('game');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const a in attrs) e.setAttribute(a, attrs[a]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function T(parent, x, y, s, attrs) {
+  const t = el('text', Object.assign({ x, y }, attrs || {}), parent);
+  t.textContent = s;
+  return t;
+}
+function setT(e, x, y) { e.style.transform = `translate(${x}px,${y}px)`; }
+
+// ---------------- game state (plain variables) ----------------
+const n = 10, k = 4;
+let arr = [], count = [], out = [], phase = 1, i = 0, v = 0;
+let steps = 0, mistakes = 0, combo = 0, best = 0, lastRight = 0;
+let hl = 0;                  // highlighted pseudocode line
+let tags = [];               // dig-order letter of each bag
+let placed = [];             // crate index each bag sits in, -1 if still in the pile
+let tallied = [];            // bag already counted in phase 1
+let chalk = [];              // running total chalked on each barrel (null = not yet)
+let choices = [];            // phase 2 answer choices
+let msg = { kind: 'info', text: '' };
+let endStage = 0;            // 0 playing, 1 captain's bag rises, 2 crown settles, 3 overlay
+let soundOn = true;
+let quiet = true;            // draw without orange "just changed" marks
+let timers = [], flyGen = 0, confGen = 0;
+
+// ---------------- layout ----------------
+const bagX = j => 45 + 50 * j;
+const PILE_Y = 112, CRATE_Y = 415;
+const barrelX = b => 70 + 105 * b;
+const BARREL_Y = 305;
+const COL = [
+  { f: '#dcc38c', s: '#94784a', t: '#3d2d10' },   // 0 sand
+  { f: '#c5ced8', s: '#76828f', t: '#1f2c38' },   // 1 silver
+  { f: '#f2c230', s: '#a07408', t: '#463200' },   // 2 gold
+  { f: '#c8283f', s: '#6e0c1e', t: '#ffffff' },   // 3 ruby
+  { f: '#1fa45f', s: '#0b5a30', t: '#ffffff' }    // 4 emerald
+];
+const INK = '#3b2a14', ORANGE = '#de5f0b', GOLD = '#ffd54a';
+
+// ---------------- static scenery ----------------
+const stars = document.getElementById('stars');
+[[40,14],[95,30],[150,10],[210,24],[270,8],[330,20],[560,12],[610,30],[660,9],[720,22],[780,12],[20,34],[500,26],[890,40],[400,40]]
+  .forEach(([x, y], s) => el('circle', { cx: x, cy: y, r: s % 3 ? 1 : 1.5, opacity: .8 }, stars));
+
+const deckG = el('g', {}, svg);
+const LBL = { fill: '#f0d9a8', 'font-size': 11, 'font-weight': 700, 'letter-spacing': 2, opacity: .85 };
+T(deckG, 20, 74, 'LOOT PILE  arr', LBL);
+T(deckG, 20, 216, 'TALLY BARRELS  count', LBL);
+T(deckG, 20, 384, 'TREASURE HOLD  out', LBL);
+// hold floor
+el('rect', { x: 18, y: 388, width: 504, height: 54, rx: 4, fill: '#24150a', opacity: .55 }, deckG);
+for (let j = 0; j < n; j++) {
+  T(deckG, bagX(j), 150, j, { 'text-anchor': 'middle', 'font-size': 11, fill: '#e8d3a5', opacity: .8 });
+  el('ellipse', { cx: bagX(j), cy: PILE_Y + 21, rx: 17, ry: 3, fill: '#000', opacity: .25 }, deckG);
+  T(deckG, bagX(j), 453, j, { 'text-anchor': 'middle', 'font-size': 11, fill: '#e8d3a5', opacity: .8 });
+}
+
+// ---------------- crates ----------------
+const crates = [];
+const crateLayer = el('g', {}, svg);
+for (let c = 0; c < n; c++) {
+  const g = el('g', { class: 'fd click' }, crateLayer);
+  g.setAttribute('transform', `translate(${bagX(c)},${CRATE_Y})`);
+  const sh = el('g', {}, g);
+  el('rect', { x: -21, y: -21, width: 42, height: 42, rx: 2, fill: '#8b5a2b', stroke: '#3b220e', 'stroke-width': 2 }, sh);
+  el('path', { d: 'M-21,-7 H21 M-21,7 H21', stroke: '#5d3a18', 'stroke-width': 1.5 }, sh);
+  el('path', { d: 'M-18,18 L18,-18', stroke: '#6e451f', 'stroke-width': 4 }, sh);
+  const outline = el('rect', { x: -23, y: -23, width: 46, height: 46, rx: 3, fill: 'none', stroke: GOLD, 'stroke-width': 3, opacity: 0 }, sh);
+  g.addEventListener('click', () => answerCrate(c));
+  crates.push({ g, sh, outline });
+}
+
+// chalk marks on the hold (one per worth)
+const marks = [];
+const markLayer = el('g', { class: 'chalk' }, svg);
+for (let b = 0; b <= k; b++) {
+  const g = el('g', { opacity: 0 }, markLayer);
+  const line = el('line', { x1: 0, x2: 0, y1: 389, y2: 442, stroke: '#f3f1e6', 'stroke-width': 2.5, 'stroke-dasharray': '5 3', 'stroke-linecap': 'round' }, g);
+  const t = T(g, 0, 466, '', { 'text-anchor': 'middle', 'font-size': 11, fill: '#f3f1e6' });
+  marks.push({ g, line, t });
+}
+
+// ---------------- barrels ----------------
+const barrels = [];
+const barrelLayer = el('g', {}, svg);
+for (let b = 0; b <= k; b++) {
+  const g = el('g', { class: 'mv click' }, barrelLayer);
+  setT(g, barrelX(b), BARREL_Y);
+  const lf = el('g', { class: 'lf' }, g);
+  const sh = el('g', {}, lf);
+  const coins = [];
+  for (let c = 0; c < n; c++)
+    coins.push(el('ellipse', { cx: 0, cy: -31 - c * 4.2, rx: 9, ry: 3, fill: '#f2c230', stroke: '#8a6408', 'stroke-width': .8, opacity: 0 }, sh));
+  el('path', { d: 'M-19,-25 Q-27,0 -19,25 L19,25 Q27,0 19,-25 Z', fill: '#7a4a24', stroke: '#2e1a0a', 'stroke-width': 2 }, sh);
+  el('path', { d: 'M-7,-25 Q-9,0 -7,25 M7,-25 Q9,0 7,25', stroke: '#5c3517', 'stroke-width': 1.2, fill: 'none' }, sh);
+  el('path', { d: 'M-22,-14 Q0,-11 22,-14 M-22,14 Q0,17 22,14', stroke: '#2c2c30', 'stroke-width': 3, fill: 'none' }, sh);
+  el('ellipse', { cx: 0, cy: -25, rx: 19, ry: 4, fill: '#5a3418', stroke: '#2e1a0a', 'stroke-width': 1.5 }, sh);
+  const cnt = T(sh, 0, 7, '0', { 'text-anchor': 'middle', 'font-size': 19, 'font-weight': 800, fill: '#fff4d6', 'font-family': 'Georgia, serif' });
+  const outline = el('path', { d: 'M-21,-28 Q-30,0 -21,28 L21,28 Q30,0 21,-28 Z', fill: 'none', stroke: GOLD, 'stroke-width': 3, opacity: 0 }, sh);
+  el('circle', { cx: 0, cy: 40, r: 9, fill: COL[b].f, stroke: COL[b].s, 'stroke-width': 1.5 }, sh);
+  T(sh, 0, 44, b, { 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 800, fill: COL[b].t });
+  const ch = T(sh, 27, 4, '', { class: 'chalk', 'font-size': 15, fill: '#f3f1e6' });
+  g.addEventListener('click', () => answerBarrel(b));
+  barrels.push({ g, lf, sh, coins, cnt, outline, ch });
+}
+
+// ---------------- bags ----------------
+const BODY = 'M-9,-9 C-20,-5 -20,8 -17,13 C-13,20 13,20 17,13 C20,8 20,-5 9,-9 Z';
+const NECK = 'M-8,-9 L-12,-19 C-4,-15 4,-15 12,-19 L8,-9 Z';
+function bagShapes(p) {
+  const o = {};
+  o.body = el('path', { d: BODY, 'stroke-width': 1.5 }, p);
+  el('path', { d: 'M-13,5 C-12,14 -4,17 4,17', fill: 'none', stroke: '#000', 'stroke-opacity': .16, 'stroke-width': 3, 'stroke-linecap': 'round' }, p);
+  o.neck = el('path', { d: NECK, 'stroke-width': 1.5 }, p);
+  el('rect', { x: -9, y: -12, width: 18, height: 4, rx: 2, fill: '#5b3716', stroke: '#2e1a08', 'stroke-width': .8 }, p);
+  o.num = T(p, 0, 9, '', { 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 800, 'font-family': 'Georgia, serif' });
+  return o;
+}
+const bags = [];
+const bagLayer = el('g', {}, svg);
+for (let j = 0; j < n; j++) {
+  const g = el('g', { class: 'mv' }, bagLayer);
+  const lf = el('g', { class: 'lf' }, g);
+  const sh = el('g', {}, lf);
+  const glow = el('ellipse', { cx: 0, cy: 0, rx: 22, ry: 24, fill: '#ffd34d', filter: 'url(#glow)', opacity: 0 }, sh);
+  const o = bagShapes(sh);
+  el('path', { d: 'M6,-11 L12,-17', stroke: '#5b3716', 'stroke-width': 1 }, sh);
+  const tagR = el('rect', { x: 9, y: -28, width: 18, height: 11, rx: 2, stroke: '#7a5a2a', 'stroke-width': .8 }, sh);
+  const tagT = T(sh, 18, -19.5, '', { 'text-anchor': 'middle', 'font-size': 8.5, 'font-weight': 700 });
+  const outline = el('path', { d: BODY + ' ' + NECK, fill: 'none', stroke: GOLD, 'stroke-width': 3, opacity: 0, 'stroke-linejoin': 'round' }, sh);
+  bags.push(Object.assign({ g, lf, sh, glow, tagR, tagT, outline }, o));
+}
+
+// crown over crate 9 (the captain's share)
+const crown = el('g', { class: 'mv' }, svg);
+el('path', { d: 'M-11,0 L-13,-13 L-6,-7 L0,-16 L6,-7 L13,-13 L11,0 Z', fill: '#ffd24a', stroke: '#9a6a06', 'stroke-width': 1.2 }, crown);
+el('circle', { cx: 0, cy: -4, r: 2, fill: '#c8283f' }, crown);
+el('circle', { cx: -6, cy: -3, r: 1.4, fill: '#1fa45f' }, crown);
+el('circle', { cx: 6, cy: -3, r: 1.4, fill: '#1fa45f' }, crown);
+
+// pointer (white hook)
+const pointer = el('g', { class: 'mv' }, svg);
+el('path', { d: 'M0,2 L0,18 Q0,27 -8,27 Q-14,27 -14,20', fill: 'none', stroke: '#fff', 'stroke-width': 3, 'stroke-linecap': 'round' }, pointer);
+el('path', { d: 'M-6,7 L0,-1 L6,7 Z', fill: '#fff' }, pointer);
+const pointerT = T(pointer, 0, 42, 'i = 0', { 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#fff', class: 'mono' });
+
+// flyer: the bag image that arcs into a barrel in phase 1
+const flyer = el('g', { opacity: 0, 'pointer-events': 'none' }, svg);
+const fly = bagShapes(flyer);
+
+// combo meter
+const meterG = el('g', {}, svg);
+const meterT = T(meterG, 462, 74, 'Yo-ho', { 'text-anchor': 'end', 'font-size': 12, 'font-weight': 800, fill: '#f6d77a' });
+el('rect', { x: 470, y: 65, width: 110, height: 10, rx: 5, fill: '#1e1108', stroke: '#8a6a3a' }, meterG);
+const meterF = el('rect', { x: 470, y: 65, width: 0, height: 10, rx: 5, fill: '#f2c230' }, meterG);
+
+// popup text (combo)
+const popup = T(svg, 0, 0, '', { 'text-anchor': 'middle', 'font-size': 16, 'font-weight': 900, fill: '#ffd54a', stroke: '#3a2208', 'stroke-width': .8, opacity: 0, 'pointer-events': 'none' });
+
+// ---------------- parrot + speech bubble ----------------
+el('line', { x1: 16, y1: 537, x2: 66, y2: 537, stroke: '#2a180a', 'stroke-width': 5, 'stroke-linecap': 'round' }, svg);
+const parrot = el('g', { transform: 'translate(40,516)' }, svg);
+el('path', { d: 'M-4,12 L-13,34 L-4,31 L0,36 L4,29 Z', fill: '#2a6fd6' }, parrot);
+el('ellipse', { cx: 0, cy: 2, rx: 12, ry: 16, fill: '#d8262f' }, parrot);
+el('path', { d: 'M-11,-4 C-17,8 -11,20 -2,21 C-5,12 -5,2 -11,-4 Z', fill: '#2a6fd6' }, parrot);
+el('path', { d: 'M-11,-4 C-14,2 -13,6 -10,9 C-8,5 -8,1 -11,-4 Z', fill: '#f6c431' }, parrot);
+el('circle', { cx: 2, cy: -17, r: 10, fill: '#d8262f' }, parrot);
+el('circle', { cx: 6, cy: -19, r: 3.6, fill: '#fff' }, parrot);
+el('circle', { cx: 7, cy: -19, r: 1.7, fill: '#111' }, parrot);
+el('path', { d: 'M9,-17 C16,-18 17,-10 12,-7 C12,-10 11,-12 8,-12 Z', fill: '#f2e4c4', stroke: '#333', 'stroke-width': .6 }, parrot);
+el('path', { d: 'M-9,-24 L2,-38 L13,-24 Z', fill: '#151515' }, parrot);
+el('circle', { cx: 2, cy: -29, r: 2, fill: '#eee' }, parrot);
+el('path', { d: 'M-4,18 L-4,21 M4,18 L4,21', stroke: '#f08a24', 'stroke-width': 2.5, 'stroke-linecap': 'round' }, parrot);
+
+const bubble = el('path', { d: 'M86,478 H574 Q586,478 586,490 V534 Q586,546 574,546 H86 Q74,546 74,534 V518 L58,507 L74,500 V490 Q74,478 86,478 Z', 'stroke-width': 2 }, svg);
+const bubbleL1 = T(svg, 88, 503, '', { 'font-size': 13.5, 'font-weight': 800 });
+const bubbleL2 = T(svg, 88, 527, '', { 'font-size': 13, fill: '#2b1d0c' });
+const live = document.getElementById('live');
+
+// ---------------- captain's log ----------------
+const logG = el('g', { class: 'mono', 'font-size': 11.5 }, svg);
+const nb = s => s.replace(/ /g, ' ');
+T(logG, 745, 82, "CAPTAIN'S LOG", { 'text-anchor': 'middle', 'font-weight': 800, 'font-size': 14, fill: '#5a3a12' });
+el('path', { d: 'M640,90 H850', stroke: '#8a6a3a', 'stroke-width': 1 }, logG);
+const head = (y, s) => T(logG, 614, y, s, { 'font-weight': 800, fill: '#8a4c10', 'font-size': 11, 'letter-spacing': 1 });
+function scalarRow(y, name, w) {
+  const t = el('text', { x: 614, y, fill: INK }, logG);
+  el('tspan', {}, t).textContent = nb((name + '            ').slice(0, w) + '= ');
+  return el('tspan', { 'font-weight': 700 }, t);
+}
+function arrayRow(y, name, len) {
+  const t = el('text', { x: 614, y, fill: INK }, logG);
+  el('tspan', {}, t).textContent = nb((name + '      ').slice(0, 6) + '= [');
+  const items = [];
+  for (let e = 0; e < len; e++) {
+    if (e) el('tspan', {}, t).textContent = ',';
+    items.push(el('tspan', { 'font-weight': 700 }, t));
+  }
+  el('tspan', {}, t).textContent = ']';
+  return items;
+}
+head(106, 'VARIABLES');
+const L = {};
+L.arr = arrayRow(123, 'arr', n);
+L.n = scalarRow(139, 'n', 6);
+L.k = scalarRow(155, 'k', 6);
+L.phase = scalarRow(171, 'phase', 6);
+L.i = scalarRow(187, 'i', 6);
+L.v = scalarRow(203, 'v', 6);
+T(logG, 700, 203, '(v = arr[i])', { fill: '#8a7350', 'font-size': 10 });
+L.count = arrayRow(219, 'count', k + 1);
+L.out = arrayRow(235, 'out', n);
+head(262, 'COUNTERS');
+L.steps = scalarRow(279, 'steps', 11);
+L.mistakes = scalarRow(295, 'mistakes', 11);
+L.best = scalarRow(311, 'best combo', 11);
+head(338, 'PSEUDOCODE');
+const CODE = [
+  'count = [0] * (k+1)',
+  'for i = 0 to n-1:',
+  '  count[arr[i]] += 1',
+  'for v = 1 to k:',
+  '  count[v] += count[v-1]',
+  'for i = n-1 down to 0:',
+  '  v = arr[i]',
+  '  count[v] -= 1',
+  '  out[count[v]] = arr[i]'
+];
+const codeHL = CODE.map((line, r) => {
+  const y = 357 + r * 18;
+  const rect = el('rect', { x: 608, y: y - 13, width: 274, height: 18, rx: 3, fill: '#ff9a3c', opacity: 0 }, logG);
+  T(logG, 614, y, nb(line), { fill: INK });
+  return rect;
+});
+T(logG, 614, 530, nb('Pirate code: equal worths keep'), { fill: '#8a7350', 'font-size': 10.5 });
+T(logG, 614, 544, nb('their dig order (stable sort).'), { fill: '#8a7350', 'font-size': 10.5 });
+
+// mark a value orange when it just changed
+function setVal(ts, s) {
+  s = String(s);
+  if (ts._v !== s) {
+    ts.textContent = s;
+    ts.setAttribute('fill', ts._v === undefined || quiet ? INK : ORANGE);
+    ts._v = s;
+  } else if (!quiet) ts.setAttribute('fill', INK);
+}
+
+// ---------------- end overlay ----------------
+const overlay = el('g', { id: 'overlay', opacity: 0, 'pointer-events': 'none', class: 'click' }, svg);
+el('rect', { x: 10, y: 56, width: 582, height: 496, rx: 10, fill: '#050a1e', opacity: .72 }, overlay);
+el('rect', { x: 121, y: 140, width: 360, height: 300, rx: 14, fill: '#2b1a0d', stroke: '#f2c230', 'stroke-width': 3 }, overlay);
+T(overlay, 301, 186, 'Treasure sorted!', { 'text-anchor': 'middle', 'font-size': 30, 'font-weight': 800, fill: '#ffd54a', 'font-family': 'Georgia, serif' });
+function starPath(r1, r2) {
+  let d = '';
+  for (let p = 0; p < 10; p++) {
+    const a = -Math.PI / 2 + p * Math.PI / 5, r = p % 2 ? r2 : r1;
+    d += (p ? 'L' : 'M') + (Math.cos(a) * r).toFixed(1) + ',' + (Math.sin(a) * r).toFixed(1);
+  }
+  return d + 'Z';
+}
+const doubloons = [0, 1, 2].map(d => {
+  const g = el('g', { transform: `translate(${251 + d * 50},228)` }, overlay);
+  const c = el('circle', { r: 18, 'stroke-width': 2 }, g);
+  el('circle', { r: 13, fill: 'none', stroke: '#000', 'stroke-opacity': .25 }, g);
+  const s = el('path', { d: starPath(8, 3.5) }, g);
+  return { c, s };
+});
+const OT = { 'text-anchor': 'middle', 'font-size': 15, fill: '#f6e6c0' };
+const ovShare = T(overlay, 301, 280, '', Object.assign({}, OT, { 'font-weight': 800, fill: '#ffd54a', 'font-size': 16 }));
+const ovSteps = T(overlay, 301, 306, '', OT);
+const ovMist = T(overlay, 301, 328, '', OT);
+const ovBest = T(overlay, 301, 350, '', OT);
+const ovCode = T(overlay, 301, 380, '', Object.assign({}, OT, { 'font-weight': 800, fill: '#3ddc84' }));
+T(overlay, 301, 420, 'Click here for a new voyage (N)', Object.assign({}, OT, { 'font-size': 12.5, fill: '#b9a57a' }));
+const confG = el('g', { 'clip-path': 'url(#deckClip)' }, overlay);
+const conf = [];
+for (let c = 0; c < 32; c++)
+  conf.push(el('ellipse', { cx: 301, cy: 200, rx: 6, ry: 6, fill: c % 3 ? '#f2c230' : '#ffe27a', stroke: '#9a6a06', 'stroke-width': 1, opacity: 0 }, confG));
+overlay.addEventListener('click', () => { if (endStage >= 3) newVoyage(); });
+
+// ---------------- HTML controls ----------------
+const p1 = document.getElementById('p1'), p2 = document.getElementById('p2'), p3 = document.getElementById('p3');
+const phaseLbl = document.getElementById('phaseLbl');
+const sndBtn = document.getElementById('snd'), newBtn = document.getElementById('newv');
+const barrelBtns = [], choiceBtns = [];
+for (let b = 0; b <= k; b++) {
+  const bt = document.createElement('button');
+  bt.type = 'button'; bt.textContent = 'Barrel ' + b;
+  bt.addEventListener('click', () => answerBarrel(b));
+  p1.appendChild(bt); barrelBtns.push(bt);
+}
+const p2q = document.createElement('span');
+p2q.className = 'q';
+p2.appendChild(p2q);
+for (let c = 0; c < 3; c++) {
+  const bt = document.createElement('button');
+  bt.type = 'button';
+  bt.addEventListener('click', () => answerChoice(c));
+  p2.appendChild(bt); choiceBtns.push(bt);
+}
+sndBtn.addEventListener('click', toggleSound);
+newBtn.addEventListener('click', newVoyage);
+
+// ---------------- sound (Web Audio, no files) ----------------
+let actx = null;
+function ac() {
+  if (!actx) {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    actx = new C();
+  }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+function tone(f, when, dur, type, vol, f2) {
+  const a = ac(); if (!a) return;
+  const t = a.currentTime + when;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function sClink() { if (!soundOn) return; tone(1900, 0, .12, 'triangle', .16); tone(2850, .045, .2, 'sine', .1); }
+const SCALE = [392, 440, 494, 523, 587, 659, 740, 784, 880];
+function sShanty(c) {
+  if (!soundOn) return;
+  const f = SCALE[Math.min(c - 2, SCALE.length - 2)];
+  tone(f, .1, .14, 'square', .045);
+  tone(SCALE[Math.min(c - 1, SCALE.length - 1)], .22, .24, 'square', .045);
+}
+function sThud() {
+  if (!soundOn) return;
+  const a = ac(); if (!a) return;
+  tone(110, 0, .55, 'sine', .55, 32);
+  const len = Math.floor(a.sampleRate * .3), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let s = 0; s < len; s++) d[s] = (Math.random() * 2 - 1) * Math.pow(1 - s / len, 3);
+  const src = a.createBufferSource(), lp = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 380; g.gain.value = .5;
+  src.connect(lp).connect(g).connect(a.destination); src.start();
+}
+function sFanfare() { if (!soundOn) return; [523, 659, 784, 1047].forEach((f, s) => tone(f, s * .12, .3, 'triangle', .09)); }
+function toggleSound() {
+  soundOn = !soundOn;
+  sndBtn.textContent = soundOn ? 'Sound on (M)' : 'Sound off (M)';
+  sndBtn.setAttribute('aria-pressed', String(soundOn));
+  if (soundOn) sClink();
+}
+
+// ---------------- helpers ----------------
+const lbl = j => arr[j] + tags[j];
+function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
+function shake(list) {
+  if (reduced.matches) return;
+  list.forEach(e => {
+    e.classList.remove('shake');
+    void e.getBoundingClientRect();
+    e.classList.add('shake');
+  });
+}
+[...bags, ...barrels, ...crates].forEach(o => o.sh.addEventListener('animationend', () => o.sh.classList.remove('shake')));
+function showPopup(x, y, s) {
+  popup.textContent = s;
+  popup.setAttribute('x', x); popup.setAttribute('y', y);
+  popup.classList.remove('pop');
+  if (reduced.matches) {
+    popup.setAttribute('opacity', 1);
+    clearTimeout(showPopup.t);
+    showPopup.t = setTimeout(() => popup.setAttribute('opacity', 0), 800);
+  } else {
+    popup.setAttribute('opacity', 1);
+    void popup.getBoundingClientRect();
+    popup.classList.add('pop');
+  }
+}
+popup.addEventListener('animationend', () => { popup.classList.remove('pop'); popup.setAttribute('opacity', 0); });
+
+function validArr(a) {
+  const c = Array(k + 1).fill(0);
+  a.forEach(x => c[x]++);
+  const sorted = a.every((x, j) => j === 0 || a[j - 1] <= x);
+  return c.some(x => x >= 3) && c.some(x => x === 0) && !sorted;
+}
+function makeArr() {
+  let a;
+  do a = Array.from({ length: n }, () => Math.floor(Math.random() * (k + 1)));
+  while (!validArr(a));
+  return a;
+}
+function codeKept() {
+  const seen = Array(k + 1).fill(-1);
+  for (let c = 0; c < n; c++) {
+    const j = placed.indexOf(c);
+    if (j < 0) return false;
+    const t = tags[j].charCodeAt(0);
+    if (t <= seen[arr[j]]) return false;
+    seen[arr[j]] = t;
+  }
+  return true;
+}
+
+// ---------------- answers ----------------
+function right(x, y) {
+  steps++;
+  const now = performance.now();
+  combo = combo > 0 && now - lastRight <= 2000 ? combo + 1 : 1;
+  lastRight = now;
+  best = Math.max(best, combo);
+  sClink();
+  if (combo >= 2) { sShanty(combo); showPopup(x, y, `Yo-ho x${combo}!`); }
+}
+function wrong(text, els) {
+  mistakes++;
+  combo = 0;
+  msg = { kind: 'err', text };
+  sThud();
+  draw();
+  shake(els);
+}
+
+function answerBarrel(b) {
+  if (phase !== 1) return;
+  const val = arr[i];
+  if (b !== val) {
+    wrong(`Squawk! Bag ${lbl(i)} is worth ${val}, so it goes in barrel ${val}, not ${b}.`, [bags[i].sh, barrels[b].sh]);
+    return;
+  }
+  right(barrelX(b), BARREL_Y - 78);
+  flyBag(i, b);
+  count[val] += 1;
+  tallied[i] = true;
+  hl = 2;
+  msg = { kind: 'info', text: `Aye! count[${val}] is now ${count[val]}.` };
+  i += 1;
+  if (i === n) {
+    phase = 2; v = 1;
+    chalk[0] = count[0];
+    makeChoices();
+    msg = { kind: 'phase', text: 'Phase 2: Chart the hold!' };
+  } else v = arr[i];
+  draw();
+}
+
+function makeChoices() {
+  const a = count[v], b = count[v - 1], ans = a + b;
+  const wrongs = [a, v < k ? a + count[v + 1] : -1, b, ans + 1, ans - 1, ans + 2]
+    .filter((x, p, all) => x >= 0 && x !== ans && all.indexOf(x) === p);
+  choices = [ans, wrongs[0], wrongs[1]];
+  for (let s = 2; s > 0; s--) { const r = Math.floor(Math.random() * (s + 1)); [choices[s], choices[r]] = [choices[r], choices[s]]; }
+}
+
+function answerChoice(c) {
+  if (phase !== 2) return;
+  const a = count[v], b = count[v - 1], ans = a + b;
+  if (choices[c] !== ans) {
+    wrong(`Squawk! count[${v}] + count[${v - 1}] is ${a} + ${b} = ${ans}, not ${choices[c]}.`, [barrels[v].sh, barrels[v - 1].sh]);
+    return;
+  }
+  right(barrelX(v), BARREL_Y - 78);
+  count[v] = ans;
+  chalk[v] = ans;
+  hl = 4;
+  msg = { kind: 'info', text: ans > 0
+    ? `Aye! ${a} + ${b} = ${ans}: worths 0–${v} fill crates 0–${ans - 1}.`
+    : `Aye! 0 + 0 = 0: no bags worth ${v} or less.` };
+  v += 1;
+  if (v > k) {
+    phase = 3; i = n - 1; v = arr[i];
+    msg = { kind: 'phase', text: 'Phase 3: Stow the treasure!' };
+  } else makeChoices();
+  draw();
+}
+
+function answerCrate(c) {
+  if (phase !== 3) return;
+  const target = count[v] - 1;
+  if (c !== target) {
+    wrong(`Squawk! count[${v}] is ${count[v]}, so ${lbl(i)} goes in crate ${target}.`, [bags[i].sh, crates[c].sh]);
+    return;
+  }
+  right(bagX(c), CRATE_Y - 42);
+  count[v] -= 1;
+  out[c] = arr[i];
+  placed[i] = c;
+  hl = 8;
+  msg = { kind: 'info', text: `Aye! ${lbl(i)} stowed in crate ${c}; count[${v}] is now ${count[v]}.` };
+  i -= 1;
+  if (i < 0) {
+    phase = 4;
+    msg = codeKept()
+      ? { kind: 'ok', text: 'Pirate code kept! Every worth reads a, b, c… left to right.' }
+      : { kind: 'err', text: 'Mutiny! The dig order got scrambled.' };
+    draw();
+    finish();
+    return;
+  }
+  v = arr[i];
+  draw();
+}
+
+function finish() {
+  const r = reduced.matches;
+  later(r ? 0 : 650, () => { endStage = 1; draw(); });
+  later(r ? 0 : 1150, () => { endStage = 2; draw(); });
+  later(r ? 60 : 1900, () => { endStage = 3; draw(); sFanfare(); confetti(); });
+}
+
+// ---------------- animations driven by requestAnimationFrame ----------------
+function flyBag(j, b) {
+  if (reduced.matches) return;
+  const g = ++flyGen, c = COL[arr[j]];
+  fly.body.setAttribute('fill', c.f); fly.body.setAttribute('stroke', c.s);
+  fly.neck.setAttribute('fill', c.f); fly.neck.setAttribute('stroke', c.s);
+  fly.num.textContent = arr[j]; fly.num.setAttribute('fill', c.t);
+  const x0 = bagX(j), y0 = PILE_Y, x1 = barrelX(b), y1 = BARREL_Y - 30, t0 = performance.now(), dur = 560;
+  function step(now) {
+    if (g !== flyGen) return;
+    const t = Math.min(1, (now - t0) / dur), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const x = x0 + (x1 - x0) * e, y = y0 + (y1 - y0) * e - 90 * 4 * e * (1 - e), s = 1 - .45 * e;
+    flyer.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${s.toFixed(3)})`);
+    flyer.setAttribute('opacity', t < 1 ? 1 : 0);
+    if (t < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+function confetti() {
+  if (reduced.matches) return;
+  const g = ++confGen, t0 = performance.now();
+  const ps = conf.map(c => ({ c, vx: (Math.random() * 2 - 1) * 230, vy: -(140 + Math.random() * 280), sp: 4 + Math.random() * 9, ph: Math.random() * 6 }));
+  function step(now) {
+    if (g !== confGen) return;
+    const t = (now - t0) / 1000;
+    ps.forEach(p => {
+      p.c.setAttribute('cx', (301 + p.vx * t).toFixed(1));
+      p.c.setAttribute('cy', (190 + p.vy * t + 320 * t * t).toFixed(1));
+      p.c.setAttribute('rx', (6 * Math.abs(Math.cos(p.ph + p.sp * t)) + .6).toFixed(2));
+      p.c.setAttribute('opacity', t < 1.3 ? 1 : Math.max(0, 1 - (t - 1.3) / .5));
+    });
+    if (t < 1.8) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+function stopConfetti() { confGen++; conf.forEach(c => c.setAttribute('opacity', 0)); }
+
+function tick(now) {
+  if (combo > 0 && now - lastRight > 2000) combo = 0;
+  const f = combo > 0 ? Math.max(0, 1 - (now - lastRight) / 2000) : 0;
+  meterF.setAttribute('width', (110 * f).toFixed(1));
+  meterT.textContent = combo > 0 ? `Yo-ho x${combo}` : 'Yo-ho combo';
+  requestAnimationFrame(tick);
+}
+
+// ---------------- draw: only moves and recolours existing shapes ----------------
+const PHASE_NAME = ['', '1 (tally)', '2 (totals)', '3 (stow)', 'done'];
+const BUBBLE = {
+  info: { fill: '#fff8e6', stroke: '#8a6a3a', text: '#6a4210' },
+  err: { fill: '#ffe1e1', stroke: '#b3122a', text: '#c4001d' },
+  phase: { fill: '#dcf1ff', stroke: '#3a7fc0', text: '#0a5a99' },
+  ok: { fill: '#e2f8e8', stroke: '#1f9e5a', text: '#137a3a' }
+};
+function prompt() {
+  if (phase === 1) return `Bag ${lbl(i)} (index ${i}): click its barrel or press 0–4.`;
+  if (phase === 2) return `count[${v}] = count[${v}] + count[${v - 1}] = ?   Pick an answer (keys 1–3).`;
+  if (phase === 3) return `Stow bag ${lbl(i)} (worth ${v}): click its crate, count[v] − 1.`;
+  return 'The captain claims crate 9! Press N for a new voyage.';
+}
+
+function draw() {
+  const done = phase === 4;
+  const kept = done && codeKept();
+
+  // bags
+  for (let j = 0; j < n; j++) {
+    const b = bags[j], val = arr[j], c = COL[val];
+    b.body.setAttribute('fill', c.f); b.body.setAttribute('stroke', c.s);
+    b.neck.setAttribute('fill', c.f); b.neck.setAttribute('stroke', c.s);
+    b.num.textContent = val; b.num.setAttribute('fill', c.t);
+    b.tagT.textContent = lbl(j);
+    const inCrate = placed[j] >= 0;
+    setT(b.g, bagX(inCrate ? placed[j] : j), inCrate ? CRATE_Y : PILE_Y);
+    const cur = (phase === 1 || phase === 3) && j === i;
+    const cap = endStage >= 1 && placed[j] === n - 1;
+    b.lf.style.transform = `translateY(${cur ? -6 : cap ? -14 : 0}px)`;
+    b.outline.setAttribute('opacity', cur || cap ? 1 : 0);
+    b.glow.setAttribute('opacity', cap ? .95 : 0);
+    b.g.style.opacity = done || cur ? 1 : inCrate ? .85 : (phase === 1 && tallied[j]) ? .3 : .42;
+    const green = endStage >= 1 && kept;
+    b.tagR.setAttribute('fill', green ? '#3ddc84' : '#f6ebcf');
+    b.tagT.setAttribute('fill', green ? '#053a1a' : '#4a3010');
+  }
+
+  // barrels
+  for (let b = 0; b <= k; b++) {
+    const B = barrels[b];
+    const act = (phase === 2 && (b === v || b === v - 1)) || (phase === 3 && b === v);
+    B.g.style.opacity = phase === 1 || done || act ? 1 : .4;
+    B.lf.style.transform = `translateY(${act ? -5 : 0}px)`;
+    B.outline.setAttribute('opacity', act ? 1 : 0);
+    B.coins.forEach((co, c) => co.setAttribute('opacity', c < count[b] ? 1 : 0));
+    B.cnt.textContent = count[b];
+    B.ch.textContent = chalk[b] == null ? '' : 'Σ' + chalk[b];
+    B.g.classList.toggle('click', phase === 1);
+  }
+
+  // crates
+  crates.forEach(c => {
+    c.g.style.opacity = phase === 3 || done ? 1 : .42;
+    c.g.classList.toggle('click', phase === 3);
+  });
+
+  // chalk marks: where each worth's section of the hold ends
+  const first = {};
+  for (let b = 0; b <= k; b++) {
+    const m = marks[b];
+    if (chalk[b] == null) { m.g.setAttribute('opacity', 0); continue; }
+    const x = 20 + 50 * chalk[b];
+    m.g.setAttribute('opacity', .9);
+    m.line.setAttribute('x1', x); m.line.setAttribute('x2', x);
+    m.t.setAttribute('x', x);
+    if (first[x] !== undefined) { m.t.textContent = ''; marks[first[x]].t.textContent += '·' + b; }
+    else { first[x] = b; m.t.textContent = 'end ' + b; }
+  }
+
+  // pointer
+  const showPtr = phase === 1 || phase === 3;
+  pointer.style.opacity = showPtr ? 1 : 0;
+  if (showPtr) { setT(pointer, bagX(i), 156); pointerT.textContent = `i = ${i}`; }
+
+  // crown on crate 9, settling on the captain's bag at the end
+  setT(crown, bagX(n - 1), endStage === 0 ? 390 : endStage === 1 ? 356 : 380);
+
+  // parrot's bubble
+  const st = BUBBLE[msg.kind];
+  bubble.setAttribute('fill', st.fill); bubble.setAttribute('stroke', st.stroke);
+  bubbleL1.textContent = msg.text; bubbleL1.setAttribute('fill', st.text);
+  bubbleL2.textContent = prompt();
+  live.textContent = msg.text + ' ' + prompt();
+
+  // captain's log
+  arr.forEach((x, j) => setVal(L.arr[j], x));
+  setVal(L.n, n); setVal(L.k, k);
+  setVal(L.phase, PHASE_NAME[phase]);
+  setVal(L.i, phase === 1 || phase === 3 ? i : '-');
+  setVal(L.v, done ? '-' : v);
+  count.forEach((x, b) => setVal(L.count[b], x));
+  out.forEach((x, c) => setVal(L.out[c], x === null ? '_' : x));
+  setVal(L.steps, steps); setVal(L.mistakes, mistakes); setVal(L.best, best);
+  codeHL.forEach((r, ln) => r.setAttribute('opacity', ln === hl ? .85 : 0));
+
+  // controls
+  phaseLbl.textContent = ['', 'Phase 1 · Tally the loot', 'Phase 2 · Chart the hold', 'Phase 3 · Stow the treasure', 'Voyage complete'][phase];
+  p1.hidden = phase !== 1;
+  p2.hidden = phase !== 2;
+  p3.hidden = !(phase === 3 || done);
+  p3.textContent = done ? 'The hold is full.' : 'Click a crate in the hold (or press 0–9)';
+  p2q.textContent = phase === 2 ? `count[${v}] =` : '';
+  choiceBtns.forEach((bt, c) => {
+    bt.textContent = choices[c] ?? '';
+    bt.setAttribute('aria-label', `Answer ${choices[c] ?? ''} (key ${c + 1})`);
+    bt.disabled = done;
+  });
+  barrelBtns.forEach(bt => bt.disabled = done);
+  sndBtn.disabled = done;
+
+  // overlay
+  if (done) {
+    const capJ = placed.indexOf(n - 1), w = arr[capJ];
+    const r = mistakes === 0 ? 3 : mistakes <= 2 ? 2 : 1;
+    doubloons.forEach((d, p) => {
+      d.c.setAttribute('fill', p < r ? '#f2c230' : '#4a3a22');
+      d.c.setAttribute('stroke', p < r ? '#9a6a06' : '#2a1d0c');
+      d.s.setAttribute('fill', p < r ? '#fff1a8' : '#5e4a2c');
+    });
+    ovShare.textContent = `Largest share: ${w} gold bar${w === 1 ? '' : 's'} (bag ${lbl(capJ)})`;
+    ovSteps.textContent = `Steps: ${steps}`;
+    ovMist.textContent = `Mistakes: ${mistakes}`;
+    ovBest.textContent = `Best combo: x${best}`;
+    ovCode.textContent = kept ? 'Pirate code kept!' : '';
+  }
+  overlay.setAttribute('opacity', endStage >= 3 ? 1 : 0);
+  overlay.style.opacity = endStage >= 3 ? 1 : 0;
+  overlay.setAttribute('pointer-events', endStage >= 3 ? 'all' : 'none');
+}
+
+// ---------------- new voyage ----------------
+function newVoyage() {
+  timers.forEach(clearTimeout); timers = [];
+  flyGen++; flyer.setAttribute('opacity', 0);
+  stopConfetti();
+  popup.classList.remove('pop'); popup.setAttribute('opacity', 0);
+  arr = makeArr();
+  count = Array(k + 1).fill(0);
+  out = Array(n).fill(null);
+  phase = 1; i = 0; v = arr[0];
+  steps = 0; mistakes = 0; combo = 0; best = 0; lastRight = 0;
+  hl = 0; placed = Array(n).fill(-1); tallied = Array(n).fill(false);
+  chalk = Array(k + 1).fill(null); choices = []; endStage = 0;
+  const seen = Array(k + 1).fill(0);
+  tags = arr.map(x => 'abcdefghij'[seen[x]++]);
+  msg = { kind: 'info', text: 'Ahoy! Tally the loot: toss each bag into the barrel of its worth.' };
+  quiet = true; draw(); quiet = false;
+}
+
+// ---------------- keyboard ----------------
+addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key;
+  if (key === 'n' || key === 'N') { e.preventDefault(); newVoyage(); return; }
+  if (phase === 4) return;
+  if (key === 'm' || key === 'M') { toggleSound(); return; }
+  if (/^[0-9]$/.test(key)) {
+    const d = +key;
+    if (phase === 1 && d <= k) answerBarrel(d);
+    else if (phase === 2 && d >= 1 && d <= 3) answerChoice(d - 1);
+    else if (phase === 3) answerCrate(d);
+  }
+});
+
+// ---------------- start ----------------
+newVoyage();
+requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.add('anim')));
+requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
