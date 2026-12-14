@@ -13,14 +13,22 @@ using counting sort, and keep bags of equal worth in the order they were dug up 
 
 | File | What it is |
 | --- | --- |
-| `index.html` | 2D version, drawn in one SVG |
-| `3d.html` | 3D version on a canvas, with a small built-in renderer. Drag to look around, double-click to reset the view |
+| `index.html` | 2D version, drawn in one SVG. No libraries; works offline |
+| `3d.html` | 3D version built with [Three.js](https://threejs.org/) (loaded from a CDN, so it needs internet). You play a pirate who walks the deck, carries bags to barrels and crates, and chalks totals on barrels |
 
-Both are single HTML files with no libraries, images, fonts or sound files. Open either one in a browser.
+Open either file in a browser.
 
 ## Controls
 
+**2D**
 - Phase 1: click a barrel or press `0`–`4`
 - Phase 2: pick an answer or press `1`–`3`
 - Phase 3: click a crate or press `0`–`9`
-- `N`: new voyage · `M`: sound on/off
+
+**3D**
+- Walk with `WASD` or the arrow keys, or click anything to walk to it
+- `E` or `Space`: pick up a bag, drop it into a barrel or crate, or chalk a barrel
+- Phase 2 answers: click or press `1`–`3`
+- Drag to turn the camera
+
+**Both:** `N` new voyage · `M` sound on/off
